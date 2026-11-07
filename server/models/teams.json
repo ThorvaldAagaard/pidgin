@@ -55,5 +55,16 @@
   "play_family": "pimc",
   "tie": "play_run18_s4000.pt",
   "hints": "play_E48_wideleagueH.pt"
+ },
+ {
+  "id": "BrilliaNN",
+  "name": "BrilliaNN",
+  "label": "Bidding: BrilliaNN by Thorvald Aagaard, trained to partner the Brill rule-based bot. Here it partners you or another BrilliaNN, so it plays opposite a system it was not trained with · Card play: V4",
+  "bid": "brilliann_bid_s20000.pt",
+  "bid_search": false,
+  "play": "belief_v4_s34442.pt",
+  "play_family": "pimc",
+  "tie": "play_run18_s4000.pt",
+  "hints": "play_E48_wideleagueH.pt"
  }
 ]

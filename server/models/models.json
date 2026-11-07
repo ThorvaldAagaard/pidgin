@@ -21,6 +21,11 @@
   "label": "BRL FSP bidding · external baseline (Kita et al., 2024)"
  },
  {
+  "id": "brilliann_bid_s20000",
+  "file": "brilliann_bid_s20000.pt",
+  "label": "BrilliaNN bidding · Thorvald Aagaard's net, trained to partner Brill"
+ },
+ {
   "id": "hi3_s60k",
   "file": "hi3_s60k.pt",
   "label": "Pidgin V2 training checkpoint · before the light-opening penalty"
