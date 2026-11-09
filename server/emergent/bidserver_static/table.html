@@ -114,6 +114,14 @@ header .botline .desc{color:var(--dim); overflow:hidden; text-overflow:ellipsis;
   border:2px solid transparent; min-width:0; height:var(--hand-h);
   display:grid; grid-template-rows:var(--hand-hd) 1fr; row-gap:6px}
 .hand.turn{border-color:var(--glow); box-shadow:0 0 0 4px rgba(240,185,63,.35)}
+/* The server is working (a bot thinking, the play being run out): a moving bar on top
+   and the chair on turn pulses, so a slow answer never looks like a frozen page. */
+html.busy body::after{content:""; position:fixed; left:0; top:0; height:3px; width:30%; z-index:1000;
+  background:var(--glow); animation:busybar 1.1s ease-in-out infinite}
+@keyframes busybar{0%{left:-30%} 100%{left:100%}}
+html.busy .hand.turn{animation:busypulse 1s ease-in-out infinite}
+@keyframes busypulse{50%{box-shadow:0 0 0 8px rgba(240,185,63,.12)}}
+@media (prefers-reduced-motion: reduce){html.busy body::after, html.busy .hand.turn{animation:none}}
 .hand.acting{border-color:var(--glow); box-shadow:0 0 0 4px rgba(240,185,63,.2)}
 .hand.mine{background:linear-gradient(0deg,var(--accent-bg),var(--card))}
 .hand .hd{display:flex; align-items:center; gap:8px; min-width:0; white-space:nowrap}
@@ -688,7 +696,19 @@ HEADERS["X-Game"] = GAME_ID;
    exactly like a dead button, which is how the New board bug hid. The body is read
    as text first: a proxy error page or a 502 is not JSON, and parsing it blind
    throws a useless SyntaxError instead of the status that actually explains it. */
+let BUSY = 0, BUSY_T = null;      // requests the server is still working on (see html.busy)
+function busy(n){
+  BUSY += n;
+  clearTimeout(BUSY_T);
+  if(BUSY > 0) BUSY_T = setTimeout(() => document.documentElement.classList.add("busy"), 200);
+  else document.documentElement.classList.remove("busy");
+}
 async function post(url, body, opts){
+  if(!PROCEEDS.test(url)) return send(url, body, opts);
+  busy(1);
+  try { return await send(url, body, opts); } finally { busy(-1); }
+}
+async function send(url, body, opts){
   // Always send a body. Declaring Content-Type: application/json and then sending
   // nothing makes Flask's request.json raise, and the 400 comes back as an HTML
   // error page — which is exactly how "New board" died while the seat buttons,
@@ -1235,9 +1255,7 @@ function panelTools(d){
       A.insertAdjacentHTML("beforeend", `<button id="skip-play" title="The nets play every card ` +
         `that is left, yours too, and show the result">Skip the play ▸▸</button>`);
       A.querySelector("#skip-play").onclick = () => goNow(async () => {
-        const r = await post("/api/table/finish", {all: true});
-        JUMP = true;
-        return r;
+        return post("/api/table/finish", {all: true});     // the cards walk out one by one; Skip ▸ jumps
       });
     }
   }

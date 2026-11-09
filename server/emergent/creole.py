@@ -58,7 +58,7 @@ FAMILIES = [
     ("UCBC", [("ep_ben-ucbc", "EPBot BEN UCBC")]),
     ("WBridge5", [("wb5", "WBridge5")]),
 ]
-DEFAULT_SYSTEM = "gib_bbo"
+DEFAULT_SYSTEM = "VieNNa"            # a fresh Creole table; each family's own default is its first dialect
 OFFERED = {name: fam for fam, ds in FAMILIES for name, _ in ds}
 
 

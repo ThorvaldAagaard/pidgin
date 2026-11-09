@@ -28,13 +28,13 @@ def post(client, gid, path, **body):
     return client.post(path, json=body, headers={"X-Game": gid})
 
 
-def test_a_fresh_tab_plays_pidgin_v4(client):
+def test_a_fresh_tab_plays_creole_in_vienna(client):
     d = client.get("/api/table/state", headers={"X-Game": "team-fresh"}).json
-    assert d["team"] == "PidginV4" and d["team_name"] == "Pidgin V4"     # the id stays in links
-    assert d["meta"] == "Bots: Pidgin V4 · " + teams.MANIFEST["PidginV4"]["label"]
+    assert d["team"] == "Creole" and d["team_name"] == "Creole"     # the id stays in links
+    assert d["meta"] == "Bots: Creole (VieNNa) · " + teams.MANIFEST["Creole"]["label"]
     assert [t["id"] for t in d["teams"]][:5] == ["PidginV4", "PidginV3.2", "PidginV3.1", "PidginV2", "PidginV1"]
-    assert d["system"] is None and not d["teams"][0]["systems"]
-    assert d["code"]["t"] == "PidginV4" and d["code"]["m"] == "" and d["code"]["pm"] == ""
+    assert d["system"] == "VieNNa" and not d["teams"][0]["systems"]
+    assert d["code"]["t"] == "Creole" and d["code"]["sy"] == "VieNNa" and d["code"]["m"] == d["code"]["pm"] == ""
     page = client.get("/").data.decode()
     assert 'id="bot-team"' in page and 'if(c.t) q.set("t", c.t);' in page
 

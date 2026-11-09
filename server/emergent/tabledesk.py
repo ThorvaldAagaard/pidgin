@@ -145,6 +145,8 @@ def play_models():
 # It is fixed here, apart from the default team (teams.DEFAULT_TEAM, BRILL_DEFAULT_MODEL),
 # so a new default team does not move the ratings.
 RATED_TEAM = "PidginV3.1"
+# The team a fresh tab on / plays; the APIs' default stays teams.DEFAULT_TEAM.
+TABLE_TEAM = "Creole"
 
 
 def table_teams():
@@ -156,7 +158,7 @@ def table_teams():
 def default_team():
     """The team a fresh tab on / plays against, or None with no team on disk."""
     ids = table_teams()
-    want = teams.default_team() or RATED_TEAM
+    want = TABLE_TEAM if TABLE_TEAM in ids else teams.default_team() or RATED_TEAM
     return want if want in ids else next(iter(ids), None)
 
 

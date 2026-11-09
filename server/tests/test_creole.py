@@ -34,15 +34,15 @@ def test_the_offered_systems():
     assert len(offered) == len(set(offered)) == len(creole.SYSTEM_IDS) - len(RESEARCH)
     assert set(offered) | RESEARCH == set(creole.SYSTEM_IDS)
     defaults = {f: ds[0][0] for f, ds in creole.FAMILIES}
-    assert defaults["2/1 GF"] == creole.DEFAULT_SYSTEM == "gib_bbo" and defaults["SAYC"] == "SAYC"
+    assert defaults["2/1 GF"] == "gib_bbo" and creole.DEFAULT_SYSTEM == "VieNNa" and defaults["SAYC"] == "SAYC"
     assert creole.label_of("ep_acol") == "Acol · EPBot Acol" and creole.label_of("VieNNa") == "VieNNa"
 
 
 def test_pick_family_and_dialect(client):
     gid = "creole-pick"
     d = post(client, gid, "/api/table/new_board", team="Creole").json
-    assert d["team"] == "Creole" and d["system"] == "gib_bbo" and d["code"]["sy"] == "gib_bbo"
-    assert d["meta"].startswith("Bots: Creole (2/1 GF · GIB / BBO) · ")
+    assert d["team"] == "Creole" and d["system"] == "VieNNa" and d["code"]["sy"] == "VieNNa"
+    assert d["meta"].startswith("Bots: Creole (VieNNa) · ")
     assert next(t for t in d["teams"] if t["id"] == "Creole")["systems"]
     assert [f["family"] for f in d["systems"]][:2] == ["2/1 GF", "SAYC"]
     d = post(client, gid, "/api/table/new_board", system="ep_acol").json

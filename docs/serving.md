@@ -69,7 +69,8 @@ the bidding-search step. For a copyable request, see the
 | BRL (`BRL`) | External BRL bidding baseline | The same Pidgin card play V2 as Pidgin V2 |
 | Creole (`Creole`) | Creole joint net `creole_bid_rl2_s4500.pt`, playing the bidding system picked at the table | m2 belief net `creole_belief_m2_s61962.pt` + PIMC, the joint net breaking ties ([Creole](creole.md)) |
 
-`PidginV4` is the default team: the table at / plays it, and it answers a Brill or BBO request
+A fresh table at / plays Creole in the VieNNa system (`TABLE_TEAM` in `server/emergent/tabledesk.py`,
+`DEFAULT_SYSTEM` in `server/emergent/creole.py`). `PidginV4` is the API default team: it answers a Brill or BBO request
 without `model`. Rated challenges are still played against `PidginV3.1` only
 (`RATED_TEAM` in `server/emergent/tabledesk.py`). Card play V2 and V3 have no policy, so the table's play hints quote the Pidgin V1 card-play model
 (`hints` in `teams.json`), loaded on the first hint.
