@@ -59,6 +59,8 @@ def test_reveal_and_skip_the_play(client):
             break
         d = client.post("/api/table/new_board", json={}, headers=h).json
     assert d["phase"] == "play"
+    d = client.post("/api/table/finish", json={"all": True, "trick": True}, headers=h).json   # one trick
+    assert d["phase"] == "play" and d["trick_no"] == 1 and not d["trick"]
     d = client.post("/api/table/finish", json={"all": True}, headers=h).json
     assert d["phase"] == "over" and d["result"] is not None
 

@@ -2630,13 +2630,20 @@ def register(app):
     def api_table_finish(game):
         """Let the nets run the rest of the deal out, for a user who is only watching.
         On /debug, or with `all` (skip the play), they take every chair from here to
-        the end, the user's too. A challenge board is always played by the user."""
+        the end, the user's too. A challenge board is always played by the user.
+        With `trick` as well they stop once the trick in progress is complete, so the page
+        can show the play trick by trick."""
         everyone = bool(body_of(request).get("all"))
+        one_trick = bool(body_of(request).get("trick"))
         if everyone and game.get("challenge"):
             return jsonify(error="a challenge board is played out by you"), 400
         if game["debug"] or everyone:
+            start = len(game["pg"]["played"]) if game.get("pg") else None
             for _ in range(60 + 52):
                 if not net_act(game):
+                    break
+                n = len(game["pg"]["played"]) if game.get("pg") else None
+                if one_trick and n is not None and start is not None and n > start and n % 4 == 0:
                     break
             return jsonify(state_dump(game))
         for _ in range(60):

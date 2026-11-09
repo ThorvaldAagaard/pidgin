@@ -116,12 +116,15 @@ header .botline .desc{color:var(--dim); overflow:hidden; text-overflow:ellipsis;
 .hand.turn{border-color:var(--glow); box-shadow:0 0 0 4px rgba(240,185,63,.35)}
 /* The server is working (a bot thinking, the play being run out): a moving bar on top
    and the chair on turn pulses, so a slow answer never looks like a frozen page. */
-html.busy body::after{content:""; position:fixed; left:0; top:0; height:3px; width:30%; z-index:1000;
-  background:var(--glow); animation:busybar 1.1s ease-in-out infinite}
-@keyframes busybar{0%{left:-30%} 100%{left:100%}}
+.table{position:relative}
+html.busy .table[data-busy]::after{content:attr(data-busy); position:absolute; left:50%; top:50%; z-index:5;
+  transform:translate(-50%,-50%); padding:8px 16px; border-radius:999px; white-space:nowrap; pointer-events:none;
+  background:rgba(0,0,0,.72); color:#fff; font-size:14px; font-weight:600;
+  box-shadow:0 0 0 2px var(--glow); animation:busyglow 1.2s ease-in-out infinite}
+@keyframes busyglow{50%{box-shadow:0 0 0 6px rgba(240,185,63,.25)}}
 html.busy .hand.turn{animation:busypulse 1s ease-in-out infinite}
 @keyframes busypulse{50%{box-shadow:0 0 0 8px rgba(240,185,63,.12)}}
-@media (prefers-reduced-motion: reduce){html.busy body::after, html.busy .hand.turn{animation:none}}
+@media (prefers-reduced-motion: reduce){html.busy .table[data-busy]::after, html.busy .hand.turn{animation:none}}
 .hand.acting{border-color:var(--glow); box-shadow:0 0 0 4px rgba(240,185,63,.2)}
 .hand.mine{background:linear-gradient(0deg,var(--accent-bg),var(--card))}
 .hand .hd{display:flex; align-items:center; gap:8px; min-width:0; white-space:nowrap}
@@ -697,11 +700,16 @@ HEADERS["X-Game"] = GAME_ID;
    as text first: a proxy error page or a 502 is not JSON, and parsing it blind
    throws a useless SyntaxError instead of the status that actually explains it. */
 let BUSY = 0, BUSY_T = null;      // requests the server is still working on (see html.busy)
+function busyLabel(){              // the words on the table while it waits: from the newest server state
+  const s = SRV;
+  if(s && s.phase === "play") return `Bots playing trick ${Math.min(13, (s.trick_no || 0) + 1)} / 13`;
+  return "Bots thinking";
+}
 function busy(n){
   BUSY += n;
-  clearTimeout(BUSY_T);
-  if(BUSY > 0) BUSY_T = setTimeout(() => document.documentElement.classList.add("busy"), 200);
-  else document.documentElement.classList.remove("busy");
+  if(n > 0) $("table").dataset.busy = busyLabel();
+  if(BUSY > 0 && !BUSY_T) BUSY_T = setTimeout(() => document.documentElement.classList.add("busy"), 200);
+  if(BUSY <= 0){ clearTimeout(BUSY_T); BUSY_T = null; document.documentElement.classList.remove("busy"); }
 }
 async function post(url, body, opts){
   if(!PROCEEDS.test(url)) return send(url, body, opts);
@@ -1254,8 +1262,19 @@ function panelTools(d){
     if(d.phase === "play"){
       A.insertAdjacentHTML("beforeend", `<button id="skip-play" title="The nets play every card ` +
         `that is left, yours too, and show the result">Skip the play ▸▸</button>`);
+      // One trick per request, so the table can say how far the nets are; the cards walk out as they come.
       A.querySelector("#skip-play").onclick = () => goNow(async () => {
-        return post("/api/table/finish", {all: true});     // the cards walk out one by one; Skip ▸ jumps
+        const gen = GEN;
+        let r = null;
+        busy(1);                                   // one box from the first trick to the last, no flicker
+        try {
+          for(let i = 0; i < 14 && gen === GEN; i++){
+            r = await post("/api/table/finish", {all: true, trick: true});
+            if(r.phase === "over" || gen !== GEN) break;
+            render(r);
+          }
+        } finally { busy(-1); }
+        return r;
       });
     }
   }
