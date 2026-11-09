@@ -42,6 +42,11 @@ header .grow{display:none}
 #more{display:inline-flex; align-items:center; font-size:22px; font-weight:700; letter-spacing:1px}
 #skip{display:none}                /* tapping the table skips, and the big button plays it out */
 header .meta{display:none}
+/* the bots line stays: three boxes share the row, no description */
+header .botline{margin:0 0 8px; gap:6px}
+header .botline b, header .botline .desc{display:none}
+header .botline select{flex:1 1 0; width:0}
+header .botline select[hidden]{display:none}
 header .meta.chal{display:block; height:auto; margin:0 -8px 0 -14px; padding:0 14px 8px; font-size:13px;
   overflow-x:auto; scrollbar-width:none}
 header .meta.chal::-webkit-scrollbar{display:none}

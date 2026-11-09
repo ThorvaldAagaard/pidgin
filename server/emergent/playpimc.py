@@ -15,6 +15,7 @@ default, VieNNa at both sides.
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import os
 import threading
@@ -31,6 +32,19 @@ from emergent.beliefbatch import E, IN_DIM, W, build
 VIENNA, SAYC, TWO_OVER_ONE, WBRIDGE5 = 0, 1, 2, 3
 # (our side's system, the opponents' system), relative to the seat on turn
 SYSTEMS: contextvars.ContextVar[tuple[int, int]] = contextvars.ContextVar("systems", default=(VIENNA, VIENNA))
+
+
+@contextlib.contextmanager
+def systems(pair):
+    """Set SYSTEMS to `pair` (our, their system ids) for the block; None leaves it as it is."""
+    if pair is None:
+        yield
+        return
+    token = SYSTEMS.set(tuple(pair))
+    try:
+        yield
+    finally:
+        SYSTEMS.reset(token)
 
 K, N_RAW, MAX_RAW, MIN_ESS, TIE_EPS = 64, 256, 4096, 16.0, 0.05
 # DD solving stops after this many seconds once MIN_SOLVED layouts are in (most-drawn first):
@@ -233,7 +247,7 @@ def hand_pbn(cards) -> str:
 def solve_many(jobs, budget_s=float("inf"), min_solved=0):
     """DD tricks per legal card for each (hands, leader, trick so far, trump); one DDS call per deal.
     Stops early, after at least `min_solved` deals, once `budget_s` seconds have passed."""
-    from endplay.dds import solve_board
+    from training.bridge.dds import solve_board      # one solve at a time, process-wide
     from endplay.types import Card, Deal, Denom, Player
     out = []
     t0 = time.perf_counter()
@@ -293,6 +307,14 @@ class PimcPlayBot:
         self.tie = tie
         self.lock = threading.Lock()
 
+    def belief(self, bd, hist, nxt, ctrl):
+        """(52, 4) owner probabilities from `ctrl`'s view."""
+        return belief(self.net, bd, hist, nxt, ctrl)
+
+    def tiebreak(self, contracts, batch, search, seed) -> int:
+        """The card that settles a PIMC tie: card play V3's choice."""
+        return int(self.tie.choose_card(contracts, batch, search, seed)[0])
+
     def choose_card(self, contracts, batch, search=None, seed=None):
         c = contracts.subset([0]) if len(contracts) > 1 else contracts
         hist = [int(x) for x in batch.history[0, :batch.t]]
@@ -311,13 +333,13 @@ class PimcPlayBot:
         leader = int(batch.leader[0])
         rng = np.random.default_rng(seed)
         with self.lock, torch.inference_mode():
-            bel = belief(self.net, bd, hist, legal[0], ctrl)
+            bel = self.belief(bd, hist, legal[0], ctrl)
             cards, mean = pimc_values(bd, hist, leader, ctrl, bel, rng)
         tied = [cards[i] for i in np.flatnonzero(mean >= mean.max() - TIE_EPS)]
         card = int(rng.choice(tied))
         if len(tied) > 1:
-            v3 = int(self.tie.choose_card(contracts, batch, search, seed)[0])
-            if v3 in tied:
-                card = v3
+            pick = self.tiebreak(contracts, batch, search, seed)
+            if pick in tied:
+                card = pick
         order = np.argsort(-mean, kind="stable")
         return card, [(cards[i], float(mean[i])) for i in order[:4]]

@@ -2,7 +2,7 @@
 
 BrilliaNN is a bidding net trained by Thorvald Aagaard, the author of the
 rule-based Brill bridge bot. It is served on the site as the **BrilliaNN** team
-(Settings → Bots) and through the Brill API as `model=BrilliaNN`.
+(the Bots line on the table) and through the Brill API as `model=BrilliaNN`.
 
 ## What it is
 
@@ -13,6 +13,9 @@ rule-based Brill bridge bot. It is served on the site as the **BrilliaNN** team
   The server's `FourSeatBot` (`server/emergent/bidserver.py`) reads these options from the
   checkpoint.
 - It bids only. The BrilliaNN team plays its cards with Pidgin V4 card play.
+- Card play V4's belief net has no Brill system slot. The team's `"system": "2/1"` in
+  `teams.json` tells it to read BrilliaNN's auctions as 2/1, on the site's tables (both pairs)
+  and on the Brill API (`ourSystem` unset or `PIDGIN:OWN`; `PIDGIN:VIENNA` still means VieNNa).
 
 ## How it was trained
 

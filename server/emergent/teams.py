@@ -34,6 +34,13 @@ class Team:
     bid: object            # a bidserver bidding bot
     bid_search: bool
     play: object           # playdesk.PlayBot, playdmc.DMCPlayBot, playq.QPlayBot or playpimc.PimcPlayBot
+    system: int | None = None   # the bidding system card play V4 assumes the team plays (a belief-net slot)
+    systems: bool = False       # the team bids any system the table picks (Creole; creole.FAMILIES)
+
+
+# teams.json "system": the name of the belief-net slot (playpimc) closest to the team's bidding.
+# None (no "system") means VieNNa, Pidgin's own.
+SYSTEM_SLOTS = {"VieNNa": 0, "SAYC": 1, "2/1": 2, "WBridge5": 3}
 
 
 def load_manifest(models_dir=engine.MODELS_DIR):
@@ -82,7 +89,13 @@ def _load(m, models_dir):
                 bids[file] = engine.BID_MODELS[known]
             else:
                 path = os.path.join(models_dir, file)
-                bot = bidserver.BrlBot(path) if family == "brl" else bidserver.FourSeatBot(path)
+                if family == "creole":
+                    from emergent import creole
+                    bot = creole.CreoleBidBot(path)
+                elif family == "brl":
+                    bot = bidserver.BrlBot(path)
+                else:
+                    bot = bidserver.FourSeatBot(path)
                 bot.id, bot.file = os.path.splitext(file)[0], file
                 bids[file] = bot
         return bids[file]
@@ -113,6 +126,14 @@ def _load(m, models_dir):
             plays[m["play"]].file = m["play"]
         play = plays[m["play"]]
         play.hint_file = m.get("hints")
+    elif m.get("play_family") == "creole":
+        from emergent import creole
+        if m["play"] not in plays:
+            plays[m["play"]] = creole.CreolePlayBot(os.path.join(models_dir, m["play"]),
+                                                    bid_bot(m["bid"], m.get("bid_family")))
+            plays[m["play"]].file = m["play"]
+        play = plays[m["play"]]
+        play.hint_file = m.get("hints")
     elif m.get("play_family") == "playq":
         key = f"{m['play']}+{m['sampler']}"
         if key not in plays:
@@ -123,7 +144,8 @@ def _load(m, models_dir):
     else:
         play = play_bot(m["play"])
     return Team(m["id"], m.get("label", ""), bid_bot(m["bid"], m.get("bid_family")),
-                bool(m.get("bid_search")), play)
+                bool(m.get("bid_search")), play, SYSTEM_SLOTS[m["system"]] if "system" in m else None,
+                m.get("bid_family") == "creole")
 
 
 def hint_bot(play):
@@ -148,8 +170,15 @@ def default_team():
 
 
 @torch.no_grad()
-def team_call(team, hand, calls, dealer, vul):
-    """(call, top) as `engine.choose_call`, through the bidding search when the team uses it."""
+def team_call(team, hand, calls, dealer, vul, systems=None):
+    """(call, top) as `engine.choose_call`, through the bidding search when the team uses it.
+    `systems` (our, their system ids) is told to a team that bids any system (Creole)."""
+    from emergent import playpimc
+    with playpimc.systems(systems if team.systems else None):
+        return _team_call(team, hand, calls, dealer, vul)
+
+
+def _team_call(team, hand, calls, dealer, vul):
     call, top = engine.choose_call(team.bid, hand, calls, dealer, vul)
     if not team.bid_search:
         return call, top

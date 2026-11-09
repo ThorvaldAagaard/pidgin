@@ -1,4 +1,4 @@
-"""The table's bots are one deployed team (models/teams.json), picked in Settings.
+"""The table's bots are one deployed team (models/teams.json), picked on the bots line.
 
     python3 -m pytest -q tests/test_table_teams.py
 """
@@ -28,16 +28,15 @@ def post(client, gid, path, **body):
     return client.post(path, json=body, headers={"X-Game": gid})
 
 
-def test_a_fresh_tab_plays_pidgin_v3_2(client):
+def test_a_fresh_tab_plays_pidgin_v4(client):
     d = client.get("/api/table/state", headers={"X-Game": "team-fresh"}).json
-    assert d["team"] == "PidginV3.2" and d["team_name"] == "Pidgin V3.2"     # the id stays in links
-    assert d["meta"] == "Bots: Pidgin V3.2 · Bidding: V3.1 (VieNNa system) · Card play: V3"
-    assert [t["id"] for t in d["teams"]] == IDS
-    assert [t["name"] for t in d["teams"]] == ["Pidgin V3.2", "Pidgin V3.1", "Pidgin V2", "Pidgin V1", "BRL"]
-    assert d["teams"][0]["label"] == "Bidding: V3.1 (VieNNa system) · Card play: V3"
-    assert d["code"]["t"] == "PidginV3.2" and d["code"]["m"] == "" and d["code"]["pm"] == ""
+    assert d["team"] == "PidginV4" and d["team_name"] == "Pidgin V4"     # the id stays in links
+    assert d["meta"] == "Bots: Pidgin V4 · " + teams.MANIFEST["PidginV4"]["label"]
+    assert [t["id"] for t in d["teams"]][:5] == ["PidginV4", "PidginV3.2", "PidginV3.1", "PidginV2", "PidginV1"]
+    assert d["system"] is None and not d["teams"][0]["systems"]
+    assert d["code"]["t"] == "PidginV4" and d["code"]["m"] == "" and d["code"]["pm"] == ""
     page = client.get("/").data.decode()
-    assert 'id="teams"' in page and 'if(c.t) q.set("t", c.t);' in page
+    assert 'id="bot-team"' in page and 'if(c.t) q.set("t", c.t);' in page
 
 
 @pytest.mark.parametrize("team", IDS)

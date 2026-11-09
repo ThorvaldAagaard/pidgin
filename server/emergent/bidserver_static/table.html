@@ -71,6 +71,15 @@ header h1{font-size:22px; margin:0 8px 0 0; white-space:nowrap}
 header .grow{flex:1 1 0; min-width:0}
 header .meta{color:var(--dim); font-size:14px; margin-top:8px; height:21px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+/* who plays: team, and for Creole the bidding system (family, then dialect) */
+header .botline{display:flex; align-items:center; gap:8px; margin-top:8px; min-height:34px; font-size:14px;
+  white-space:nowrap; overflow:hidden}
+header .botline[hidden]{display:none}
+header .botline b{font-weight:600}
+header .botline select{font:inherit; font-size:14px; min-height:32px; max-width:100%; border:1px solid var(--line);
+  border-radius:8px; background:var(--card); color:inherit; padding:2px 6px; flex:0 1 auto; min-width:0}
+header .botline select[hidden]{display:none}
+header .botline .desc{color:var(--dim); overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1 1 0}
 #skip.off{visibility:hidden}
 /* Both labels share one grid cell, so "Copied" never changes the button's width. */
 #share{display:inline-grid; align-items:center; justify-items:center}
@@ -416,7 +425,7 @@ table.rv th{font-size:13px; color:var(--dim); font-weight:600; text-align:left; 
 table.rv td{background:var(--neg-bg); padding:6px 10px; font-family:var(--mono)}
 table.rv td:first-child{border-radius:7px 0 0 7px} table.rv td:last-child{border-radius:0 7px 7px 0}
 /* ---- /debug: the same page, all four hands up, the position spelled out in the address bar */
-.debug #challenge, .debug #rank, .debug #chair-set, .debug #team-set{display:none}
+.debug #challenge, .debug #rank, .debug #chair-set{display:none}
 #debugbar{display:none; margin:0 0 14px; padding:10px 12px; border:1px dashed var(--pick); border-radius:12px;
   background:var(--card); font-size:14px}
 .debug #debugbar{display:block}
@@ -487,8 +496,15 @@ details.recap .aq .redc{color:var(--red)}
     <button id="new-board" class="primary">New board</button>
     </div>
     <button id="rank" type="button" title="Your challenge rating. Opens the leaderboard." aria-label="Leaderboard">🏆 …</button>
-    <button id="gear" type="button" title="Settings: bots, card theme, your chair" aria-label="Settings">⚙</button>
+    <button id="gear" type="button" title="Settings: card theme, your chair" aria-label="Settings">⚙</button>
     <button id="more" type="button" aria-label="Menu" aria-expanded="false" aria-controls="tools">⋯</button>
+  </div>
+  <div class="botline" id="botline" hidden>
+    <b>Bots</b>
+    <select id="bot-team" aria-label="Bots: which version plays the other three chairs"></select>
+    <select id="bot-fam" aria-label="Bidding system" hidden></select>
+    <select id="bot-dia" aria-label="System dialect" hidden></select>
+    <span class="desc" id="botdesc"></span>
   </div>
   <div class="meta" id="meta">dealing…</div>
 </header>
@@ -559,12 +575,6 @@ details.recap .aq .redc{color:var(--red)}
         <option value="riviera">Riviera (four colours)</option><option value="champion" disabled>Champion (top of the leaderboard)</option>
       </select>
       <p class="hint" style="margin:6px 0 16px">The cards and the table, for the whole page. Kept in this browser.</p>
-      <div id="team-set">
-      <p class="sub">Bots</p>
-      <p class="hint" style="margin:0 0 10px">Which released version plays the other three chairs: its
-        bidding and its card play. Changing it deals a fresh board. <span id="team-rated"></span></p>
-      <div class="actions" id="teams" style="margin:0 0 16px"></div>
-      </div>
       <div id="chair-set">
       <p class="sub">Your chair</p>
       <p class="hint" style="margin:0 0 10px">The dealer and vulnerability change from board to board,
@@ -801,6 +811,7 @@ function render(d){
   const at = d.board_no + ":" + d.auction.length;
   if(WHY.at !== at){ WHY = {job:null, timer:null, lines:null, at}; }   // a rollout belongs to one position
   if(!d.challenge) $("meta").textContent = d.meta;
+  renderBots(d);
   $("meta").classList.toggle("chal", !!d.challenge);
   $("meta").title = d.meta_long || d.meta;
   const inChal = !!d.challenge;
@@ -1872,6 +1883,7 @@ function reviewHref(c, b, who){
   if(p) q.set("p", p);
   q.set("s", "S");
   if(c.code.t) q.set("t", c.code.t); else { q.set("m", c.code.m); q.set("pm", c.code.pm); }
+  if(c.code.sy) q.set("sy", c.code.sy);
   q.set("h", 1);
   return "/#" + q.toString();
 }
@@ -2032,15 +2044,41 @@ function renderSettings(d){
   $("seats").querySelectorAll("button").forEach(b =>
     b.onclick = () => { if(!leaveChallengeOk()) return;
       $("settings").close(); goNow(() => post("/api/table/new_board", {seat: +b.dataset.seat})); });
-  $("teams").innerHTML = d.teams.map(t =>
-    `<button data-team="${t.id}" title="${esc(t.label || "")}" class="${t.id===d.team?"primary":""}" style="flex:0 0 auto;min-width:0">` +
-    `${t.name}</button>`).join("");
-  $("teams").querySelectorAll("button").forEach(b =>
-    b.onclick = () => { if(!leaveChallengeOk()) return;
-      $("settings").close(); goNow(() => post("/api/table/new_board", {team: b.dataset.team})); });
-  $("team-rated").textContent = `Only challenges against ${d.rated_team} count for the leaderboard.`;
   $("setup-note").innerHTML = `Board #${d.board_no} · <span class="dim">${d.meta_long || d.meta}</span>`;
 }
+
+// The bots line under the menu: which team plays, and for Creole its bidding system.
+// Any change deals a fresh board. A family picks its default dialect (the first).
+function renderBots(d){
+  const show = !d.debug && !d.challenge && !d.bid_only && !!d.team;
+  $("botline").hidden = !show;
+  $("meta").hidden = show;
+  if(!show) return;
+  const t = d.teams.find(x => x.id === d.team) || {};
+  $("bot-team").innerHTML = d.teams.map(x =>
+    `<option value="${esc(x.id)}"${x.id === d.team ? " selected" : ""}>${esc(x.name)}</option>`).join("");
+  $("bot-team").title = `${t.label || ""}. Changing it deals a fresh board. Only challenges against ${d.rated_team} count for the leaderboard.`;
+  const fam = d.system ? d.systems.find(f => f.dialects.some(x => x.id === d.system)) : null;
+  $("bot-fam").hidden = $("bot-dia").hidden = !fam;
+  if(fam){
+    $("bot-fam").innerHTML = d.systems.map(f =>
+      `<option value="${esc(f.dialects[0].id)}"${f === fam ? " selected" : ""}>${esc(f.family)}</option>`).join("");
+    $("bot-fam").title = "The bidding system all four chairs play: your partner and both opponents. Pick it, then bid it yourself.";
+    $("bot-dia").innerHTML = fam.dialects.map((x, i) =>
+      `<option value="${esc(x.id)}"${x.id === d.system ? " selected" : ""}>${esc(x.label)}${i === 0 ? " (default)" : ""}</option>`).join("");
+    $("bot-dia").title = "Which bot's version of the system Creole copies";
+    $("bot-dia").hidden = fam.dialects.length < 2;
+  }
+  $("botdesc").textContent = t.label || "";
+  $("botdesc").title = d.meta_long || d.meta;
+}
+function pickBots(body){
+  if(!leaveChallengeOk()){ renderBots(SRV); return; }
+  goNow(() => post("/api/table/new_board", body));
+}
+$("bot-team").onchange = e => pickBots({team: e.target.value});
+$("bot-fam").onchange = e => pickBots({team: SRV.team, system: e.target.value});
+$("bot-dia").onchange = e => pickBots({team: SRV.team, system: e.target.value});
 
 $("new-board").onclick = () => leaveChallengeOk() && goNow(() => post("/api/table/new_board"));
 $("challenge").onclick = startChallenge;
@@ -2097,6 +2135,7 @@ function linkHash(){
     const k = SRV.challenge.code, q = new URLSearchParams();
     q.set("c", k.c); q.set("ca", k.ca); q.set("cp", k.cp);
     if(k.t) q.set("t", k.t); else { q.set("m", k.m); q.set("pm", k.pm); }
+    if(k.sy) q.set("sy", k.sy);
     q.set("r", k.r);
     return "#" + q.toString();
   }
@@ -2110,6 +2149,7 @@ function linkHash(){
   if(p) q.set("p", p);
   q.set("s", c.s);
   if(c.t) q.set("t", c.t);
+  if(c.sy) q.set("sy", c.sy);
   if(c.m) q.set("m", c.m);
   if(c.pm) q.set("pm", c.pm);
   q.set("h", c.h);
@@ -2222,8 +2262,8 @@ function notice(msg){
 
 function linkBody(p){
   return {deal: p.get("d"), auction: p.get("a") || "", played: p.get("p") || "",
-          seat: p.get("s") || "", team: p.get("t") || "", model: p.get("m") || "", play_model: p.get("pm") || "",
-          hints: p.get("h"), dealer: p.get("dr") || "", vul: p.get("v") || ""};
+          seat: p.get("s") || "", team: p.get("t") || "", system: p.get("sy") || "",
+          model: p.get("m") || "", play_model: p.get("pm") || "", hints: p.get("h"), dealer: p.get("dr") || "", vul: p.get("v") || ""};
 }
 
 function boot(over){
@@ -2257,7 +2297,7 @@ function boot(over){
       try {
         return await post("/api/table/challenge/load",
           {deals: p.get("c"), auctions: p.get("ca") || "", played: p.get("cp") || "",
-           team: p.get("t") || "", model: p.get("m") || "", play_model: p.get("pm") || "",
+           team: p.get("t") || "", system: p.get("sy") || "", model: p.get("m") || "", play_model: p.get("pm") || "",
            search: p.get("r") || "1"});
       } catch(e){
         const d = await post("/api/table/new_board");

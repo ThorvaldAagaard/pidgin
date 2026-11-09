@@ -75,6 +75,7 @@ the deal when the user is dummy. The page walks to them one at a time on its own
 nothing here paces anything, and `advance` stopping at the end of a trick is only
 there to keep each response small.
 """
+import contextlib
 import os
 import secrets
 import threading
@@ -88,7 +89,7 @@ from flask import has_request_context, jsonify, request, send_from_directory
 from training.bridge.auction import AuctionState
 from training.bridge.calls import DOUBLE, PASS, REDOUBLE
 from training.bridge.scoring import contract_score, dd_par_score, imps
-from emergent import engine, players, playdesk, teams
+from emergent import creole, engine, players, playdesk, playpimc, teams
 from emergent.deck import (HCP_W, N_CALLS, NAMES, RANKS, SEAT_NAMES, STRAINS, SUITS,
                            TRUMP_TO_BID_STRAIN, beats, call_name, call_token, card_name, trick_best)
 from emergent.deck import deal_owners, owners_to_bitmaps
@@ -201,7 +202,7 @@ def practice_deal(rng=None):
 
 def new_board(user_seat=2, model=None, play_model=None, hints=False, peek=False,
               owners=None, board_no=1, dealer=DEALER, vul=(False, False), debug=False, bots=None,
-              team=None, bid_only=False):
+              team=None, bid_only=False, system=None):
     """A fresh game dict. North deals and nobody is vulnerable unless a link or the
     debug page says otherwise; the nets read both as real inputs either way.
 
@@ -211,7 +212,9 @@ def new_board(user_seat=2, model=None, play_model=None, hints=False, peek=False,
     no card play (a debug table never is), always against the default team.
 
     `team` (a teams.json id) puts that team's nets in every bot chair; `model` is then
-    its bidding net's id (for the corpus) and `play_model` is not used for the cards."""
+    its bidding net's id (for the corpus) and `play_model` is not used for the cards.
+    `system` (a creole.FAMILIES dialect) is the bidding system of a team that bids any
+    (Creole), at every chair; the family default when missing or unknown."""
     bm, pm = bid_models(), play_models()
     bid_only = bool(bid_only) and not debug
     if bid_only:
@@ -231,6 +234,8 @@ def new_board(user_seat=2, model=None, play_model=None, hints=False, peek=False,
         "bots": None if bots is None else frozenset(int(b) % 4 for b in bots),
         "calls": [],
         "team": t.id if t is not None else None,
+        "system": (system if system in creole.OFFERED else creole.DEFAULT_SYSTEM)
+                  if t is not None and t.systems else None,
         "model": model if (model in bm or t is not None) else engine.default_bid_model(),
         "play_model": play_model if play_model in pm else engine.default_play_model(),
         "dealer": int(dealer) % 4,
@@ -273,12 +278,25 @@ def play_bot(game):
     return t.play if t is not None else play_models().get(game["play_model"])
 
 
+@contextlib.contextmanager
+def bot_systems(game):
+    """Tell the nets the bidding systems at this table (playpimc.SYSTEMS). Every chair plays
+    one system, so both sides get it: the system picked for Creole, BrilliaNN's slot for
+    BrilliaNN (the human's partner is the team's net too), else the default (VieNNa)."""
+    t = team_of(game)
+    sid = (creole.ID[game["system"]] if t is not None and t.systems and game.get("system")
+           else t.system if t is not None else None)
+    with playpimc.systems(None if sid is None else (sid, sid)):
+        yield
+
+
 def net_card(game, contracts, batch):
     """The bots' card for the seat on turn, searching per the page's toggle; None without a model."""
     bot = play_bot(game)
     if bot is None:
         return None
-    return engine.choose_card(bot, contracts, batch, game["pg"].get("search"))[0]
+    with bot_systems(game):
+        return engine.choose_card(bot, contracts, batch, game["pg"].get("search"))[0]
 
 
 def legal_calls(game):
@@ -303,8 +321,10 @@ def net_call(game):
     t = team_of(game)
     if ((t is not None and t.bid_search and not game.get("bid_only"))
             or (game["debug"] and engine.search_on(game.get("search")))):
-        return engine.search_call(*args)
-    return engine.choose_call(*args)[0]
+        with bot_systems(game):
+            return engine.search_call(*args)
+    with bot_systems(game):
+        return engine.choose_call(*args)[0]
 
 
 def bid_view(game):
@@ -313,8 +333,9 @@ def bid_view(game):
     if bot is None:
         return None, legal_calls(game)
     legal = legal_calls(game)
-    return bot.view({"calls": game["calls"], "bitmaps": game["bitmaps"],
-                     "dealer": game["dealer"], "vul": game["vul"]}, legal), legal
+    with bot_systems(game):
+        return bot.view({"calls": game["calls"], "bitmaps": game["bitmaps"],
+                         "dealer": game["dealer"], "vul": game["vul"]}, legal), legal
 
 
 def add_call(game, call):
@@ -735,10 +756,17 @@ def state_dump(game):
         "models": [{"id": k, "label": m["label"]} for k, m in bm.entries()],
         "play_models": [{"id": k, "label": m["label"]} for k, m in pmd.entries()],
         "team": game.get("team"), "team_name": team_name(game.get("team")),
-        "teams": [{"id": k, "name": team_name(k), "label": teams.MANIFEST[k].get("label", "")}
+        "teams": [{"id": k, "name": team_name(k), "label": teams.MANIFEST[k].get("label", ""),
+                   "systems": teams.MANIFEST[k].get("bid_family") == "creole"}
                   for k in table_teams()],
+        # Creole: the bidding system every chair plays, and the families/dialects to pick from
+        "system": game.get("system"),
+        "system_label": creole.label_of(game["system"]) if game.get("system") else None,
+        "systems": creole.catalog() if game.get("system") else None,
         "rated_team": team_name(RATED_TEAM),
-        "meta": ((f"Bots: {team_name(t.id)} · {t.label}" if t is not None else
+        "meta": ((f"Bots: {team_name(t.id)}"
+                  + (f" ({creole.label_of(game['system'])})" if game.get("system") else "")
+                  + f" · {t.label}" if t is not None else
                   "bidding: " + (bm[game["model"]].label if game["model"] in bm else "none")
                   + " · cards: "
                   + (pmd[game["play_model"]].label if game["play_model"] in pmd else "none"))
@@ -1739,6 +1767,7 @@ def link_code(game):
         "s": SEAT_LETTERS[game["user_seat"]],
         # A team game names the team; `m`/`pm` (no team) are for /debug's nets and old links.
         "t": game.get("team") or "",
+        "sy": game.get("system") or "",
         "m": "" if game.get("team") else game["model"],
         "pm": "" if game.get("team") else game["play_model"],
         "h": int(bool(game["hints"])),
@@ -1800,15 +1829,20 @@ def board_from_link(body, prev):
         raise LinkError(f"bidding model {model!r} is not on this server")
     if play_model and play_model not in play_models():
         raise LinkError(f"card-play model {play_model!r} is not on this server")
+    system = text("system", 32)
+    if system and system not in creole.OFFERED:
+        raise LinkError(f"bidding system {system!r} is not on this server")
     if not (team or model or play_model):
         team = prev.get("team")                   # a link with no nets: this tab's
+        system = system or prev.get("system")
     hints = body.get("hints")
     hints = prev["hints"] if hints is None or hints == "" else str(hints) in ("1", "true", "True")
 
     game = new_board(user_seat=SEAT_LETTERS.index(seat),
                      model=model or prev["model"], play_model=play_model or prev["play_model"],
                      hints=hints, peek=prev["peek"], owners=owners,
-                     board_no=prev["board_no"] + 1, dealer=int(dealer), vul=LINK_VULS[vul], team=team)
+                     board_no=prev["board_no"] + 1, dealer=int(dealer), vul=LINK_VULS[vul], team=team,
+                     system=system)
     game["search"] = prev.get("search", engine.CONFIG.search)
 
     replay_moves(game, text("auction", 400), text("played", 64))
@@ -2039,7 +2073,7 @@ class Cancelled(Exception):
     pass
 
 
-def robot_board(owners, model, play_model, search, tick=None, team=None):
+def robot_board(owners, model, play_model, search, tick=None, team=None, system=None):
     """The other table: all four chairs are nets (the team's, if any). Returns the finished game dict.
 
     `tick(cards)` is called after every call (cards=0) and card; it returns False to stop.
@@ -2047,7 +2081,8 @@ def robot_board(owners, model, play_model, search, tick=None, team=None):
     def step(cards):
         if tick is not None and not tick(cards):
             raise Cancelled()
-    game = new_board(user_seat=CHALLENGE_SEAT, model=model, play_model=play_model, owners=owners, team=team)
+    game = new_board(user_seat=CHALLENGE_SEAT, model=model, play_model=play_model, owners=owners, team=team,
+                     system=system)
     game["search"] = search
     for _ in range(100):
         if auction_of(game).ended:
@@ -2086,7 +2121,7 @@ def moves_code(game):
             playdesk.encode_cards(pg["played"]) if pg is not None else "")
 
 
-def new_challenge(model, play_model, search, n=CHALLENGE_BOARDS, progress=None, team=None):
+def new_challenge(model, play_model, search, n=CHALLENGE_BOARDS, progress=None, team=None, system=None):
     """`progress(board index, cards played there)` returns False to cancel (raises `Cancelled`)."""
     rng = np.random.default_rng()
     deals, bots = [], []
@@ -2095,9 +2130,9 @@ def new_challenge(model, play_model, search, n=CHALLENGE_BOARDS, progress=None, 
         deals.append(owners)
         game = robot_board(owners, model, play_model, search,
                            tick=None if progress is None else (lambda cards, k=k: progress(k, cards)),
-                           team=team)
+                           team=team, system=system)
         bots.append(dict(board_summary(game), code=moves_code(game)))
-    return {"deals": deals, "bot": bots, "mine": [None] * n, "i": 0, "team": team,
+    return {"deals": deals, "bot": bots, "mine": [None] * n, "i": 0, "team": team, "system": system,
             "model": model, "play_model": play_model, "search": bool(search),
             "player": None, "rated": [None] * n}
 
@@ -2118,8 +2153,12 @@ def challenge_from_link(body, prev):
     team = body.get("team") or None
     if team is not None and team not in table_teams():
         raise LinkError(f"team {team!r} is not on this server")
+    system = body.get("system") or None
+    if system is not None and system not in creole.OFFERED:
+        raise LinkError(f"bidding system {system!r} is not on this server")
     if not (team or body.get("model") or body.get("play_model")):
         team = prev.get("team")                   # a link with no nets: this tab's
+        system = system or prev.get("system")
     model = body.get("model") or prev["model"]
     play_model = body.get("play_model") or prev["play_model"]
     if team is not None:                       # the team's nets; `m`/`pm` are not read
@@ -2136,7 +2175,7 @@ def challenge_from_link(body, prev):
             raise LinkError(f"board {k + 1} in challenge link has a bad deal")
         owners = np.asarray(owners, dtype=np.int64)
         game = new_board(user_seat=CHALLENGE_SEAT, model=model, play_model=play_model, owners=owners,
-                         team=team)
+                         team=team, system=system)
         try:
             replay_moves(game, auctions[k], played[k])
         except LinkError as e:
@@ -2145,7 +2184,7 @@ def challenge_from_link(body, prev):
             raise LinkError(f"board {k + 1}, other table: the board is not finished")
         out.append(owners)
         bots.append(dict(board_summary(game), code=(auctions[k], played[k])))
-    return {"deals": out, "bot": bots, "mine": [None] * len(out), "i": 0, "team": team,
+    return {"deals": out, "bot": bots, "mine": [None] * len(out), "i": 0, "team": team, "system": system,
             "model": model, "play_model": play_model, "search": search,
             "player": None, "rated": [None] * len(out)}
 
@@ -2160,7 +2199,7 @@ def challenge_board(ch, prev_board_no):
     """A game dict for the challenge's current board, the user in South."""
     game = new_board(user_seat=CHALLENGE_SEAT, model=ch["model"], play_model=ch["play_model"],
                      hints=False, peek=False, owners=ch["deals"][ch["i"]],
-                     board_no=prev_board_no + 1, team=ch.get("team"))
+                     board_no=prev_board_no + 1, team=ch.get("team"), system=ch.get("system"))
     game["search"] = ch["search"]
     game["challenge"] = ch
     if ch["player"]:
@@ -2175,6 +2214,7 @@ def challenge_code(ch):
         "ca": ".".join(b["code"][0] for b in ch["bot"]),
         "cp": ".".join(b["code"][1] for b in ch["bot"]),
         "t": ch.get("team") or "",
+        "sy": ch.get("system") or "",
         "m": "" if ch.get("team") else ch["model"],
         "pm": "" if ch.get("team") else ch["play_model"], "r": int(ch["search"]),
     }
@@ -2229,7 +2269,7 @@ def _challenge_worker(job):
         return not job["cancel"]
     try:
         ch = new_challenge(job["model"], job["play_model"], job["search"], job["n"], progress,
-                           team=job["team"])
+                           team=job["team"], system=job.get("system"))
         job.update(state="ready", ch=ch, board=job["n"], cards=0)
     except Cancelled:
         job["state"] = "cancelled"
@@ -2339,8 +2379,11 @@ def register(app):
             keep = {"dealer": game["dealer"], "vul": game["vul"], "debug": True, "bots": game["bots"]}
         else:
             dealer, vul = board_dealer_vul(game["board_no"] + 1)
-            keep = {"dealer": dealer, "vul": vul,
-                    "team": body["team"] if body.get("team") in table_teams() else game.get("team")}
+            team = body["team"] if body.get("team") in table_teams() else game.get("team")
+            system = body.get("system") if body.get("system") in creole.OFFERED else None
+            if system is None and team == game.get("team"):
+                system = game.get("system")         # same team: keep its system
+            keep = {"dealer": dealer, "vul": vul, "team": team, "system": system}
         fresh = new_board(user_seat=seat, model=body.get("model") or game["model"],
                           play_model=body.get("play_model") or game["play_model"],
                           hints=game["hints"], peek=game["peek"],
@@ -2390,7 +2433,7 @@ def register(app):
         n = int_field(body_of(request), "boards")
         n = CHALLENGE_BOARDS if n < 1 else min(n, CHALLENGE_MAX)
         ch = new_challenge(game["model"], game["play_model"], game.get("search", engine.CONFIG.search), n,
-                           team=game.get("team"))
+                           team=game.get("team"), system=game.get("system"))
         # Only a challenge the server dealt is rated; one from a link could be written by hand.
         # And only against the rated team: one leaderboard, one opponent.
         ch["player"] = players.current_id() if rated(ch) else None
@@ -2409,6 +2452,7 @@ def register(app):
         n = CHALLENGE_BOARDS if n < 1 else min(n, CHALLENGE_MAX)
         job = {"id": secrets.token_hex(8), "player": players.current_id(), "at": time.time(),
                "model": game["model"], "play_model": game["play_model"], "team": game.get("team"),
+               "system": game.get("system"),
                "search": game.get("search", engine.CONFIG.search), "n": n,
                "state": "running", "board": 0, "cards": 0, "cancel": False}
         with CH_JOBS["lock"]:

@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from emergent import bidserver, engine, teams  # noqa: E402
 from tests.test_apis import deal, hand_text, play_board  # noqa: E402
 
-IDS = ["PidginV1", "BRL", "PidginV2", "PidginV3.1", "PidginV3.2", "PidginV4", "BrilliaNN"]
+IDS = ["PidginV1", "BRL", "PidginV2", "PidginV3.1", "PidginV3.2", "PidginV4", "BrilliaNN", "Creole"]
 
 
 class WithModel:
@@ -89,3 +89,26 @@ def test_team_bid_search_is_deterministic(client):
     q = {"seat": "N", "dealer": "N", "vul": "None", "ctx": "", "hand": hand_text(deal(11)[0]), "model": "PidginV2"}
     assert teams.TEAMS["PidginV2"].bid_search
     assert client.get("/apis/brill/bid", query_string=q).json == client.get("/apis/brill/bid", query_string=q).json
+
+
+def test_brilliann_cards_read_its_auctions_as_2_over_1(client, monkeypatch):
+    """teams.json "system": card play V4 reads the BrilliaNN pair as 2/1, the belief-net slot that
+    best fits BrilliaNN's auctions; ourSystem=PIDGIN:VIENNA still says VieNNa."""
+    from emergent import playpimc
+    team = teams.get("BrilliaNN")
+    assert team.system == playpimc.TWO_OVER_ONE and teams.get("PidginV4").system is None
+    seen = []
+    real = type(team.play).choose_card
+
+    def spy(self, *a, **k):
+        seen.append(playpimc.SYSTEMS.get())
+        return real(self, *a, **k)
+    monkeypatch.setattr(type(team.play), "choose_card", spy)
+    h = deal(3)
+    q = {"seat": "E", "dealer": "N", "vul": "None", "ctx": "1C------", "hand": hand_text(h[1]),
+         "model": "BrilliaNN"}
+    assert client.get("/apis/brill/lead", query_string=q).status_code == 200
+    assert client.get("/apis/brill/lead", query_string={**q, "ourSystem": "PIDGIN:VIENNA"}).status_code == 200
+    assert client.get("/apis/brill/lead", query_string={**q, "model": "PidginV4"}).status_code == 200
+    T = playpimc.TWO_OVER_ONE
+    assert seen == [(T, T), (playpimc.VIENNA, T), (playpimc.VIENNA, T)]

@@ -67,6 +67,7 @@ the bidding-search step. For a copyable request, see the
 | Pidgin V3.2 (`PidginV3.2`) | The same Pidgin V3.1 bidding model, without bidding search | Pidgin card play V3, stored as `play_run18_s4000.pt`, no search |
 | Pidgin V4 (`PidginV4`) | The same Pidgin V3.1 bidding model, without bidding search | Pidgin card play V4: belief net `belief_v4_s34442.pt` + PIMC, card play V3 breaking ties |
 | BRL (`BRL`) | External BRL bidding baseline | The same Pidgin card play V2 as Pidgin V2 |
+| Creole (`Creole`) | Creole joint net `creole_bid_rl2_s4500.pt`, playing the bidding system picked at the table | m2 belief net `creole_belief_m2_s61962.pt` + PIMC, the joint net breaking ties ([Creole](creole.md)) |
 
 `PidginV4` is the default team: the table at / plays it, and it answers a Brill or BBO request
 without `model`. Rated challenges are still played against `PidginV3.1` only

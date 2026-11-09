@@ -40,7 +40,8 @@ The belief net reads each pair's system as one of four slots: VieNNa (Pidgin's o
 SAYC, 2/1 game force, and WBridge5. On the Brill API, `ourSystem` / `theirSystem` pick them
 (see [serving](serving.md#bidding-systems-on-the-brill-api)). Without them, the opponents
 are taken to play 2/1, the system most robots play. The site's own tables use VieNNa at
-both sides. The bidding model reads no system and always bids VieNNa.
+both sides, unless the team names another slot with `"system"` in `server/models/teams.json`
+([BrilliaNN](brilliann.md) uses 2/1). The bidding model reads no system and always bids VieNNa.
 
 ## How it was trained
 

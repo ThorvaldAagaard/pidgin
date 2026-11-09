@@ -405,7 +405,8 @@ def register(app):
                 if team is not None:
                     bitmap = np.zeros(52, dtype=np.float32)
                     bitmap[hand] = 1.0
-                    call, _ = teams.team_call(team, bitmap, calls, dealer, vul)
+                    call, _ = teams.team_call(team, bitmap, calls, dealer, vul,
+                                              parse_systems(a) if team.systems else None)
                     mid = team.id
                     text, _alert = meaning(getattr(team.bid, "id", ""), calls, call)
                 else:
@@ -430,8 +431,9 @@ def register(app):
                     mid, bot = team.id, team.play
                 else:
                     mid, bot = play_model(a.get("play_model"))
+                extra = {"systems": parse_systems(a)} if team is not None and team.systems else {}
                 card, _ = api_card(bot, seat=seat, hand=hand, dummy=dummy, played=played,
-                                   calls=calls, dealer=dealer, vul=vul)
+                                   calls=calls, dealer=dealer, vul=vul, **extra)
                 answer = f'<r type="play" card="{card_name(card)}"/>'
         except ApiError as exc:
             body = f'<?xml version="1.0" encoding="UTF-8"?>\n<sc_bm error={quoteattr(str(exc))}/>\n'
@@ -479,7 +481,7 @@ def register(app):
     def api_brill_bid():
         try:
             seat, dealer, hand, vul, calls = brill_common(request.args)
-            parse_systems(request.args)                  # validated; the bidding nets read no system
+            systems = parse_systems(request.args)        # read by Creole only; the other bidding nets read none
             if (dealer + len(calls)) % 4 != seat:
                 raise ApiError(f"seat {SEATS[seat]} disagrees with dealer + ctx "
                                f"({SEATS[(dealer + len(calls)) % 4]} is to call)")
@@ -489,7 +491,7 @@ def register(app):
                     raise ApiError("the auction is already over")
                 bitmap = np.zeros(52, dtype=np.float32)
                 bitmap[hand] = 1.0
-                call, top = teams.team_call(team, bitmap, calls, dealer, vul)
+                call, top = teams.team_call(team, bitmap, calls, dealer, vul, systems)
                 text, alert = meaning(getattr(team.bid, "id", ""), calls, call)
                 mid = team.id
             else:
@@ -520,8 +522,11 @@ def register(app):
                 mid, bot = team.id, team.play
             else:
                 mid, bot = play_model(a.get("play_model"))
+            systems = parse_systems(a)
+            if team is not None and team.system is not None and (a.get("ourSystem") or "").upper() != "PIDGIN:VIENNA":
+                systems = (team.system, systems[1])     # PIDGIN:OWN (or none) = the team's own system
             card, top = api_card(bot, seat=seat, hand=hand, dummy=dummy, played=played,
-                                 calls=calls, dealer=dealer, vul=vul, systems=parse_systems(a))
+                                 calls=calls, dealer=dealer, vul=vul, systems=systems)
         except ApiError as exc:
             return error(str(exc))
         return jsonify(card=card_name(card), model=mid,

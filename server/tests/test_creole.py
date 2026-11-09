@@ -1,0 +1,118 @@
+"""Creole at the table: its bidding system (family -> dialect) is picked on the bots line and told to the nets.
+
+    python3 -m pytest -q tests/test_creole.py
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from emergent import bidserver, creole, engine, playpimc, teams  # noqa: E402
+
+RESEARCH = {"brl_fsp", "brl_sl", "D75", "e2b", "E46", "E49B", "E28", "hi3_lo", "hi52k"}
+
+
+@pytest.fixture(scope="module")
+def client():
+    bidserver.create_app()
+    if "Creole" not in teams.available():
+        pytest.skip("Creole weights are not in server/models (scripts/export_creole.py)")
+    return bidserver.app.test_client()
+
+
+def post(client, gid, path, **body):
+    return client.post(path, json=body, headers={"X-Game": gid})
+
+
+def test_the_offered_systems():
+    offered = [n for _, ds in creole.FAMILIES for n, _ in ds]
+    assert len(offered) == len(set(offered)) == len(creole.SYSTEM_IDS) - len(RESEARCH)
+    assert set(offered) | RESEARCH == set(creole.SYSTEM_IDS)
+    defaults = {f: ds[0][0] for f, ds in creole.FAMILIES}
+    assert defaults["2/1 GF"] == creole.DEFAULT_SYSTEM == "gib_bbo" and defaults["SAYC"] == "SAYC"
+    assert creole.label_of("ep_acol") == "Acol · EPBot Acol" and creole.label_of("VieNNa") == "VieNNa"
+
+
+def test_pick_family_and_dialect(client):
+    gid = "creole-pick"
+    d = post(client, gid, "/api/table/new_board", team="Creole").json
+    assert d["team"] == "Creole" and d["system"] == "gib_bbo" and d["code"]["sy"] == "gib_bbo"
+    assert d["meta"].startswith("Bots: Creole (2/1 GF · GIB / BBO) · ")
+    assert next(t for t in d["teams"] if t["id"] == "Creole")["systems"]
+    assert [f["family"] for f in d["systems"]][:2] == ["2/1 GF", "SAYC"]
+    d = post(client, gid, "/api/table/new_board", system="ep_acol").json
+    assert d["team"] == "Creole" and d["system"] == "ep_acol"
+    d = post(client, gid, "/api/table/new_board").json                 # a new board keeps the system
+    assert d["system"] == "ep_acol"
+    d = post(client, gid, "/api/table/new_board", system="brl_fsp").json   # not offered: ignored
+    assert d["system"] == "ep_acol"
+    d = post(client, gid, "/api/table/new_board", team="PidginV4").json
+    assert d["system"] is None and d["code"]["sy"] == ""
+
+
+def test_a_link_carries_the_system(client):
+    gid = "creole-link"
+    d = post(client, gid, "/api/table/new_board", team="Creole", system="ep_prec").json
+    c = d["code"]
+    d = post(client, "creole-link2", "/api/table/load", deal=c["d"], seat=c["s"], dealer=str(c["dr"]),
+             vul=c["v"], team=c["t"], system=c["sy"], auction=c["a"]).json
+    assert d["team"] == "Creole" and d["system"] == "ep_prec"
+    r = post(client, "creole-link3", "/api/table/load", deal=c["d"], seat="S", team="Creole", system="nope")
+    assert r.status_code == 400
+
+
+def test_the_nets_are_told_the_system(client, monkeypatch):
+    gid = "creole-told"
+    seen = []
+    real = engine.choose_call
+    monkeypatch.setattr(engine, "choose_call",
+                        lambda bot, *a, **k: seen.append(playpimc.SYSTEMS.get()) or real(bot, *a, **k))
+    for _ in range(20):                                         # a deal can be passed out: deal again
+        post(client, gid, "/api/table/new_board", team="Creole", system="ep_acol", seat=0)
+        seen.clear()
+        post(client, gid, "/api/table/call", call=35)           # the user passes; the bots call after
+        if seen:
+            break
+    assert seen and all(s == (creole.ID["ep_acol"],) * 2 for s in seen)
+    assert playpimc.SYSTEMS.get() == (playpimc.VIENNA, playpimc.VIENNA)               # reset after
+
+
+def test_the_call_follows_the_system(client):
+    bot = teams.get("Creole").bid
+    hand = np.zeros(52, dtype=np.float32)
+    for c in ("SA", "SQ", "S5", "HK", "HJ", "H4", "DQ", "D8", "D5", "D3", "CA", "C9", "C2"):
+        hand["SHDC".index(c[0]) * 13 + "AKQJT98765432".index(c[1])] = 1          # 16 HCP, 3-3-4-3
+    legal = [True] * 36 + [False, False]
+
+    def call(system):
+        token = playpimc.SYSTEMS.set((creole.ID[system],) * 2)
+        try:
+            return bot.decide(hand, [], 0, (False, False), legal)["pick"]
+        finally:
+            playpimc.SYSTEMS.reset(token)
+    assert call("gib_bbo") == 4                    # 1NT: 15-17
+    assert call("ep_acol") != 4                    # Acol's 1NT is 12-14
+
+
+def test_hidden_cards_do_not_change_the_call():
+    import torch
+    bot = teams.get("Creole").bid if "Creole" in teams.MANIFEST and "Creole" in teams.available() else None
+    if bot is None:
+        pytest.skip("no Creole weights")
+    rng = np.random.default_rng(3)
+    owner = rng.permutation(np.repeat(np.arange(4), 13))
+    calls = [0, 35]                        # North 1C, East pass: South (seat 2) to call
+    seat = 2
+    c = torch.full((creole.W,), -1, dtype=torch.long)
+    c[:2] = torch.tensor(calls)
+    c[2] = 35
+    out = []
+    for own in (torch.as_tensor(owner), creole.filled_owner(owner == seat, seat)):
+        d = creole.board(own, 0, False, False, c, 3, torch.full((52,), -1, dtype=torch.long), None, seat)
+        out.append(creole.pick(bot.net, d, 2, seat, card=False))
+    assert torch.equal(out[0], out[1])
