@@ -8,7 +8,15 @@ set -euo pipefail
 
 # The server address stays out of Git: set DEPLOY_HOST, or put DEPLOY_HOST=user@host
 # in server/.deploy.env (git-ignored).
-[ -f "$(dirname "$0")/.deploy.env" ] && . "$(dirname "$0")/.deploy.env"
+# Values may be op:// references (1Password); `op inject` resolves them.
+DEPLOY_ENV="$(dirname "$0")/.deploy.env"
+if [ -f "$DEPLOY_ENV" ]; then
+  if grep -q 'op://' "$DEPLOY_ENV"; then
+    eval "$(op inject -i "$DEPLOY_ENV")"
+  else
+    . "$DEPLOY_ENV"
+  fi
+fi
 HOST="${DEPLOY_HOST:?set DEPLOY_HOST=user@host or write it to server/.deploy.env}"
 APP="/opt/bridge/app"
 VENV="/opt/bridge/venv"
