@@ -33,7 +33,7 @@ from flask import Response, jsonify, request
 
 from training.bridge.auction import AuctionState
 from training.bridge.calls import DOUBLE, PASS, REDOUBLE
-from emergent import engine, playdesk, playpimc, teams
+from emergent import creole, engine, playdesk, playpimc, teams
 from emergent.deck import RANKS, SUITS, call_token, card_name, trick_best
 
 DESK = None                      # the live bid desk module, set by load()
@@ -57,16 +57,24 @@ SYSTEM_DEFAULTS = {"ourSystem": "PIDGIN:VIENNA", "theirSystem": "21GF-GIB",
 DEFAULT_SYSTEMS = (playpimc.VIENNA, playpimc.TWO_OVER_ONE)   # opponents unnamed: 2/1, most robots' system
 
 
-def parse_systems(a) -> tuple[int, int]:
-    """(our, their) belief-net system slots from ourSystem / theirSystem (defaults: VieNNa, 2/1).
+# Creole bids any of its 33 registry systems (creole.SYSTEM_IDS, any case) for either side; the names
+# above keep their meaning (ids 0-3 are the same systems), so PIDGIN:OWN is VieNNa, 21GF-GIB is 2/1.
+CREOLE_SYSTEMS = {**READ_SYSTEMS, **{n.upper(): i for n, i in creole.ID.items()}}
+
+
+def parse_systems(a, creole_team: bool = False) -> tuple[int, int]:
+    """(our, their) system ids from ourSystem / theirSystem (defaults: VieNNa, 2/1). The card play V4
+    teams take the belief-net slots; Creole (`creole_team`) takes every registry system for both.
     A name we do not list is an error, never a silent fallback (seat-api.html §3)."""
-    for key, known in (("ourSystem", OUR_SYSTEMS), ("theirSystem", READ_SYSTEMS),
-                       ("ourCarding", CARDINGS), ("theirCarding", CARDINGS)):
+    ours, theirs = (CREOLE_SYSTEMS, CREOLE_SYSTEMS) if creole_team else (OUR_SYSTEMS, READ_SYSTEMS)
+    cardings = [*CREOLE_SYSTEMS, "UDCA", "STANDARD"] if creole_team else CARDINGS
+    for key, known in (("ourSystem", ours), ("theirSystem", theirs),
+                       ("ourCarding", cardings), ("theirCarding", cardings)):
         name = a.get(key)
         if name and name.upper() not in known:
             raise ApiError(f"unsupported {key} {name!r}; supported: {', '.join(known)}")
-    us = OUR_SYSTEMS[(a.get("ourSystem") or SYSTEM_DEFAULTS["ourSystem"]).upper()]
-    them = READ_SYSTEMS[(a.get("theirSystem") or SYSTEM_DEFAULTS["theirSystem"]).upper()]
+    us = ours[(a.get("ourSystem") or SYSTEM_DEFAULTS["ourSystem"]).upper()]
+    them = theirs[(a.get("theirSystem") or SYSTEM_DEFAULTS["theirSystem"]).upper()]
     return us, them
 
 
@@ -406,7 +414,7 @@ def register(app):
                     bitmap = np.zeros(52, dtype=np.float32)
                     bitmap[hand] = 1.0
                     call, _ = teams.team_call(team, bitmap, calls, dealer, vul,
-                                              parse_systems(a) if team.systems else None)
+                                              parse_systems(a, True) if team.systems else None)
                     mid = team.id
                     text, _alert = meaning(getattr(team.bid, "id", ""), calls, call)
                 else:
@@ -431,7 +439,7 @@ def register(app):
                     mid, bot = team.id, team.play
                 else:
                     mid, bot = play_model(a.get("play_model"))
-                extra = {"systems": parse_systems(a)} if team is not None and team.systems else {}
+                extra = {"systems": parse_systems(a, True)} if team is not None and team.systems else {}
                 card, _ = api_card(bot, seat=seat, hand=hand, dummy=dummy, played=played,
                                    calls=calls, dealer=dealer, vul=vul, **extra)
                 answer = f'<r type="play" card="{card_name(card)}"/>'
@@ -451,6 +459,7 @@ def register(app):
                        bid_models=list(engine.BID_MODELS), play_models=list(engine.PLAY_MODELS),
                        endpoints=["/apis/brill/bid", "/apis/brill/lead", "/apis/brill/play"],
                        playsSystems=list(OUR_SYSTEMS), readsSystems=list(READ_SYSTEMS), cardings=CARDINGS,
+                       creoleSystems=list(CREOLE_SYSTEMS),
                        defaults=SYSTEM_DEFAULTS)
 
     def brill_team(a):
@@ -481,11 +490,12 @@ def register(app):
     def api_brill_bid():
         try:
             seat, dealer, hand, vul, calls = brill_common(request.args)
-            systems = parse_systems(request.args)        # read by Creole only; the other bidding nets read none
             if (dealer + len(calls)) % 4 != seat:
                 raise ApiError(f"seat {SEATS[seat]} disagrees with dealer + ctx "
                                f"({SEATS[(dealer + len(calls)) % 4]} is to call)")
             team = brill_team(request.args)
+            # read by Creole only; the other bidding nets read none (but a bad name is still a 400)
+            systems = parse_systems(request.args, team is not None and team.systems)
             if team is not None:
                 if check_auction(calls).ended:
                     raise ApiError("the auction is already over")
@@ -522,7 +532,7 @@ def register(app):
                 mid, bot = team.id, team.play
             else:
                 mid, bot = play_model(a.get("play_model"))
-            systems = parse_systems(a)
+            systems = parse_systems(a, team is not None and team.systems)
             if team is not None and team.system is not None and (a.get("ourSystem") or "").upper() != "PIDGIN:VIENNA":
                 systems = (team.system, systems[1])     # PIDGIN:OWN (or none) = the team's own system
             card, top = api_card(bot, seat=seat, hand=hand, dummy=dummy, played=played,

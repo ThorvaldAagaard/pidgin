@@ -96,10 +96,12 @@ V4's belief net assumes (relative to the seat asked). A name not listed is answe
 
 | Name | Read as |
 |---|---|
-| `PIDGIN:VIENNA`, `PIDGIN:OWN` | VieNNa, Pidgin's own system (the only `ourSystem`) |
+| `PIDGIN:VIENNA`, `PIDGIN:OWN` | VieNNa, Pidgin's own system (the only `ourSystem`, except for Creole) |
 | `21GF-GIB`, `21GF` | 2/1 game force (default `theirSystem`) |
 | `SAYC` | SAYC |
 | `WBRIDGE5:OWN` | WBridge5 |
 
 Cardings are accepted but not read: the belief net learned each system's leads and signals with
 its bidding. The bidding model reads no system.
+
+Creole takes any of its 33 systems for either side (`creoleSystems`; see [Creole](creole.md)).

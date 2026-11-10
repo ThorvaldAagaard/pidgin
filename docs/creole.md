@@ -37,9 +37,11 @@ The net also has rows for nine research bidders (`brl_fsp`, `brl_sl`, `D75`, `e2
 `E49B`, `E28`, `hi3_lo`, `hi52k`); the table does not offer them. Families and defaults are
 `creole.FAMILIES`.
 
-On the Brill API, Creole reads `ourSystem` / `theirSystem` as the other teams do
-([serving](serving.md#bidding-systems-on-the-brill-api)): VieNNa for us, 2/1 for them
-unless named.
+On the Brill API (`model_id=Creole`), `ourSystem` / `theirSystem` take any registry name
+above, in any case (`ep_acol`, `GIB_BBO`), and the Brill names of the other teams
+([serving](serving.md#bidding-systems-on-the-brill-api)): `PIDGIN:OWN` and `PIDGIN:VIENNA` are
+VieNNa, `21GF-GIB` and `21GF` are `2/1`. Unnamed, Creole bids VieNNa and reads the opponents as
+2/1. `GET /apis/brill/` lists the names under `creoleSystems`.
 
 ## How it was trained
 

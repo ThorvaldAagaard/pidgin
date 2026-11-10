@@ -116,3 +116,33 @@ def test_hidden_cards_do_not_change_the_call():
         d = creole.board(own, 0, False, False, c, 3, torch.full((52,), -1, dtype=torch.long), None, seat)
         out.append(creole.pick(bot.net, d, 2, seat, card=False))
     assert torch.equal(out[0], out[1])
+
+
+def test_brill_api_takes_every_creole_system(client, monkeypatch):
+    """Creole on the Brill API: ourSystem / theirSystem take all 33 registry names (any case) and the
+    Brill names (21GF-GIB = 2/1); the other teams still take only theirs."""
+    from tests.test_apis import deal, hand_text
+    seen = []
+    for cls, meth in ((creole.CreoleBidBot, "decide"), (creole.CreolePlayBot, "choose_card")):
+        real = getattr(cls, meth)
+
+        def spy(self, *a, _real=real, **k):
+            seen.append(playpimc.SYSTEMS.get())
+            return _real(self, *a, **k)
+        monkeypatch.setattr(cls, meth, spy)
+    h = deal(3)
+    bid = {"seat": "N", "dealer": "N", "vul": "None", "ctx": "", "hand": hand_text(h[0]), "model_id": "Creole"}
+    lead = {"seat": "E", "dealer": "N", "vul": "None", "ctx": "1C------", "hand": hand_text(h[1]),
+            "model_id": "Creole"}
+    for q in (bid, lead):
+        seen.clear()
+        for ours, theirs in (("21GF-GIB", "SAYC"), ("ep_acol", "EP_PREC"), (None, None)):
+            sy = {k: v for k, v in (("ourSystem", ours), ("theirSystem", theirs)) if v}
+            r = client.get(f"/apis/brill/{'bid' if q is bid else 'lead'}", query_string={**q, **sy})
+            assert r.status_code == 200, r.json
+        assert seen == [(playpimc.TWO_OVER_ONE, playpimc.SAYC), (creole.ID["ep_acol"], creole.ID["ep_prec"]),
+                        (playpimc.VIENNA, playpimc.TWO_OVER_ONE)]
+    assert client.get("/apis/brill/bid", query_string={**bid, "ourSystem": "nope"}).status_code == 400
+    assert client.get("/apis/brill/bid", query_string={**bid, "model_id": "PidginV4",
+                                                       "ourSystem": "ep_acol"}).status_code == 400
+    assert "EP_ACOL" in client.get("/apis/brill/").json["creoleSystems"]
