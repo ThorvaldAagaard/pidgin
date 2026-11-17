@@ -112,3 +112,20 @@ def test_brilliann_cards_read_its_auctions_as_2_over_1(client, monkeypatch):
     assert client.get("/apis/brill/lead", query_string={**q, "model": "PidginV4"}).status_code == 200
     T = playpimc.TWO_OVER_ONE
     assert seen == [(T, T), (playpimc.VIENNA, T), (playpimc.VIENNA, T)]
+
+
+def test_v4_api_cards_never_stop_on_the_clock(client, monkeypatch):
+    """Card play V4 over the API solves every layout, so the card does not depend on the
+    server's speed: a zero time budget changes nothing."""
+    from emergent import playpimc
+    budgets = []
+    solve = playpimc.solve_many
+    monkeypatch.setattr(playpimc, "BUDGET_S", 0.0)
+    monkeypatch.setattr(playpimc, "solve_many", lambda jobs, b, m: budgets.append(b) or solve(jobs, b, m))
+    hands = deal(11)
+    q = {"seat": "E", "dealer": "N", "vul": "None", "ctx": "1S--2S--4S------", "hand": hand_text(hands[1]),
+         "model": "PidginV4"}
+    lead = client.get("/apis/brill/lead", query_string=q).json["card"]
+    client.get("/apis/brill/play", query_string={**q, "seat": "N", "hand": hand_text(hands[0]),
+                                                 "dummy": hand_text(hands[2]), "played": lead})
+    assert budgets and all(b == float("inf") for b in budgets)

@@ -4,7 +4,8 @@ For each card, the belief net (52M-parameter GLU MLP) gives every hidden card's 
 from the seat's view: auction, play so far, and both pairs' bidding systems. Layouts are drawn card
 by card from those probabilities (respecting known voids), importance-weighted until the effective
 sample size reaches MIN_ESS, resampled to K, and the distinct layouts are solved double dummy,
-most-drawn first, until BUDGET_S runs out (at least MIN_SOLVED of them). The
+most-drawn first, until BUDGET_S runs out (at least MIN_SOLVED of them; API requests, which pass a
+seed, solve all K so their answers do not depend on the machine). The
 card with the best mean DD tricks wins; cards within TIE_EPS tricks of it count as tied, and the
 tie goes to card play V3's choice (run 18, Pidgin V3.2) when V3 picks one of them, else to a seeded
 random tied card. Measured: +0.81 IMPs a board vs Lia, +1.15 vs Brill over V3.1 cards (docs/pidgin_v4.md).
@@ -263,7 +264,7 @@ def solve_many(jobs, budget_s=float("inf"), min_solved=0):
     return out
 
 
-def pimc_values(bd: Board, hist, leader, ctrl, bel_rel, rng):
+def pimc_values(bd: Board, hist, leader, ctrl, bel_rel, rng, budget_s: float = BUDGET_S):
     """(cards, mean DD tricks per card) over K belief-weighted layouts. Seats are counted from
     `ctrl` throughout, so the same view turned round the table draws the same layouts."""
     owner = (bd.owner - ctrl) % 4
@@ -287,7 +288,7 @@ def pimc_values(bd: Board, hist, leader, ctrl, bel_rel, rng):
     gone = set(hist[:p["start"]])
     jobs = [([[c for c in range(52) if lay[c] == s and c not in gone] for s in range(4)], leader, p["trick"], bd.trump)
             for lay in L[u]]
-    sols = solve_many(jobs, BUDGET_S, MIN_SOLVED)
+    sols = solve_many(jobs, budget_s, MIN_SOLVED)
     cnt = cnt[:len(sols)]
     cards = sorted(sols[0])
     tab = np.array([[s[c] for c in cards] for s in sols], dtype=np.float64)
@@ -334,7 +335,8 @@ class PimcPlayBot:
         rng = np.random.default_rng(seed)
         with self.lock, torch.inference_mode():
             bel = self.belief(bd, hist, legal[0], ctrl)
-            cards, mean = pimc_values(bd, hist, leader, ctrl, bel, rng)
+            cards, mean = pimc_values(bd, hist, leader, ctrl, bel, rng,
+                                      BUDGET_S if seed is None else float("inf"))
         tied = [cards[i] for i in np.flatnonzero(mean >= mean.max() - TIE_EPS)]
         card = int(rng.choice(tied))
         if len(tied) > 1:
