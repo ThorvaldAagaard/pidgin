@@ -129,3 +129,22 @@ def test_v4_api_cards_never_stop_on_the_clock(client, monkeypatch):
     client.get("/apis/brill/play", query_string={**q, "seat": "N", "hand": hand_text(hands[0]),
                                                  "dummy": hand_text(hands[2]), "played": lead})
     assert budgets and all(b == float("inf") for b in budgets)
+
+
+def test_pidgin_teams_serves_only_the_listed_teams(monkeypatch):
+    """PIDGIN_TEAMS=Creole (the small live host): only Creole is listed, it answers a request that
+    names no model, and the other teams are unknown ids."""
+    monkeypatch.setenv("PIDGIN_TEAMS", "Creole")
+    monkeypatch.delenv("BRILL_DEFAULT_MODEL", raising=False)
+    try:
+        teams.load_manifest()
+        assert list(teams.MANIFEST) == ["Creole"]
+        assert teams.default_team() == "Creole"
+        assert teams.get("PidginV4") is None
+        monkeypatch.setenv("PIDGIN_TEAMS", "Creole,NoSuchTeam")
+        with pytest.raises(ValueError):
+            teams.load_manifest()
+    finally:
+        monkeypatch.delenv("PIDGIN_TEAMS")
+        teams.load_manifest()
+    assert list(teams.MANIFEST) == IDS and teams.default_team() == "PidginV4"

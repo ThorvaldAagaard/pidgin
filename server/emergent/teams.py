@@ -43,11 +43,25 @@ class Team:
 SYSTEM_SLOTS = {"VieNNa": 0, "SAYC": 1, "2/1": 2, "WBridge5": 3}
 
 
+def served_ids(env=os.environ):
+    """The team ids PIDGIN_TEAMS names (comma-separated), or None to serve every teams.json team.
+    A loaded team never unloads, so a small host serves only the teams it lists here."""
+    raw = env.get("PIDGIN_TEAMS", "").strip()
+    return [t.strip() for t in raw.split(",") if t.strip()] or None
+
+
 def load_manifest(models_dir=engine.MODELS_DIR):
-    """Read teams.json; no net loads here."""
+    """Read teams.json, keeping only the PIDGIN_TEAMS teams when it is set; no net loads here."""
     with open(os.path.join(models_dir, "teams.json")) as fh:
-        MANIFEST.clear()
-        MANIFEST.update((m["id"], m) for m in json.load(fh))
+        entries = json.load(fh)
+    keep = served_ids()
+    if keep is not None:
+        unknown = set(keep) - {m["id"] for m in entries}
+        if unknown:
+            raise ValueError(f"PIDGIN_TEAMS names unknown teams: {', '.join(sorted(unknown))}")
+        entries = [m for m in entries if m["id"] in keep]
+    MANIFEST.clear()
+    MANIFEST.update((m["id"], m) for m in entries)
 
 
 def get(team_id, models_dir=engine.MODELS_DIR):
@@ -166,7 +180,9 @@ DEFAULT_TEAM = "PidginV4"   # answers an API request that names no model; BRILL_
 
 def default_team():
     want = os.environ.get("BRILL_DEFAULT_MODEL") or DEFAULT_TEAM
-    return want if want in MANIFEST else None
+    if want in MANIFEST:
+        return want
+    return next(iter(MANIFEST), None) if served_ids() else None   # PIDGIN_TEAMS: its first team
 
 
 @torch.no_grad()

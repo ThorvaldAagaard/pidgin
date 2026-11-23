@@ -100,4 +100,6 @@ The example client currently accepts checkpoint IDs, so `D_cw_s75k` is the file-
 
 `server/deploy.sh` ships the app to a configured Linux host and restarts its systemd service. Set `DEPLOY_HOST=user@host` or put it in the ignored `server/.deploy.env`, then run `server/deploy.sh` from the repository root. It requires every manifest weight and the bidding belief model. The host's nginx and systemd configuration lives outside this repository.
 
+A team loads on first use and stays loaded. On a small host, set `PIDGIN_TEAMS` (comma-separated team IDs, for example `PIDGIN_TEAMS=Creole`) in the systemd unit's environment: only those teams are served, and the first one answers requests that name no model. Measured on a Mac after one Brill API board: Creole alone 945 MB RSS; Creole, PidginV4 and BRL 1,409 MB.
+
 For implementation details, start with `emergent/tabledesk.py` (table), `emergent/apis.py` (bot APIs), `emergent/bench.py` (benchmark), and `emergent/engine.py` (model choices and search).
