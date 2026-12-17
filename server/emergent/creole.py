@@ -245,8 +245,8 @@ class CreoleBidBot:
 
 
 @torch.no_grad()
-def joint_card(net, contracts, batch):
-    """The joint net's card at `batch` (the trainer's match.play_view + pick_actions)."""
+def joint_card_logits(net, contracts, batch) -> torch.Tensor:
+    """Full (52,) masked card logits from the joint net's card head at `batch`."""
     c = contracts
     t = batch.t
     seat = int(batch.to_play()[0])
@@ -264,8 +264,13 @@ def joint_card(net, contracts, batch):
     con = {"declarer": decl, "level": int(c.level[0]), "strain": playpimc.TRUMP_OF_STRAIN.index(trump),
            "doubled": int(c.doubled[0])}
     d = board(owner, int(c.dealer[0]), c.vul_ns[0], c.vul_ew[0], calls, nc, cards, con, view)
-    out = pick(net, d, nc + t, view, card=True)
-    return int(out.argmax()) - 38
+    return pick(net, d, nc + t, view, card=True)[38:]
+
+
+@torch.no_grad()
+def joint_card(net, contracts, batch):
+    """The joint net's card at `batch` (the trainer's match.play_view + pick_actions)."""
+    return int(joint_card_logits(net, contracts, batch).argmax())
 
 
 # ------------------------------------------------------------------ m2 belief + card play
@@ -325,3 +330,7 @@ class CreolePlayBot(playpimc.PimcPlayBot):
     def tiebreak(self, contracts, batch, search, seed):
         with self.joint.lock:
             return joint_card(self.joint.net, contracts, batch)
+
+    def card_logits(self, contracts, batch):
+        with self.joint.lock:
+            return joint_card_logits(self.joint.net, contracts, batch)
