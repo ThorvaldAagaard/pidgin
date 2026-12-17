@@ -17,7 +17,7 @@ MODELS = SERVER / "models"
 sys.path.insert(0, str(SERVER))
 os.environ.setdefault("PLAY_SEARCH", "0")      # scripts bid; no card-play search at import
 
-from emergent import bidserver, engine  # noqa: E402
+from emergent import bidbots, engine  # noqa: E402
 from emergent.deck import NAMES, RANKS, SUITS  # noqa: E402
 from training.bridge.calls import DOUBLE, PASS, REDOUBLE  # noqa: E402
 
@@ -41,7 +41,7 @@ def load_bidder(name: str):
     if not path.exists():
         known = ", ".join(teams()) or "none: run scripts/get_models.sh"
         sys.exit(f"no model {name!r}. Teams: {known}. Or pass a checkpoint file.")
-    bot = bidserver.BrlBot(str(path)) if family == "brl" else bidserver.FourSeatBot(str(path))
+    bot = bidbots.BrlBot(str(path)) if family == "brl" else bidbots.FourSeatBot(str(path))
     bot.id = name
     return bot
 

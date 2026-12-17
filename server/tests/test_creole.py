@@ -12,21 +12,17 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from emergent import bidserver, creole, engine, playpimc, teams  # noqa: E402
+from emergent import server, creole, playpimc, teams  # noqa: E402
 
 RESEARCH = {"brl_fsp", "brl_sl", "D75", "e2b", "E46", "E49B", "E28", "hi3_lo", "hi52k"}
 
 
 @pytest.fixture(scope="module")
 def client():
-    bidserver.create_app()
+    server.create_app()
     if "Creole" not in teams.available():
         pytest.skip("Creole weights are not in server/models (scripts/export_creole.py)")
-    return bidserver.app.test_client()
-
-
-def post(client, gid, path, **body):
-    return client.post(path, json=body, headers={"X-Game": gid})
+    return server.app.test_client()
 
 
 def test_the_offered_systems():
@@ -36,50 +32,6 @@ def test_the_offered_systems():
     defaults = {f: ds[0][0] for f, ds in creole.FAMILIES}
     assert defaults["2/1 GF"] == "gib_bbo" and creole.DEFAULT_SYSTEM == "VieNNa" and defaults["SAYC"] == "SAYC"
     assert creole.label_of("ep_acol") == "Acol · EPBot Acol" and creole.label_of("VieNNa") == "VieNNa"
-
-
-def test_pick_family_and_dialect(client):
-    gid = "creole-pick"
-    d = post(client, gid, "/api/table/new_board", team="Creole").json
-    assert d["team"] == "Creole" and d["system"] == "VieNNa" and d["code"]["sy"] == "VieNNa"
-    assert d["meta"].startswith("Bots: Creole (VieNNa) · ")
-    assert next(t for t in d["teams"] if t["id"] == "Creole")["systems"]
-    assert [f["family"] for f in d["systems"]][:2] == ["2/1 GF", "SAYC"]
-    d = post(client, gid, "/api/table/new_board", system="ep_acol").json
-    assert d["team"] == "Creole" and d["system"] == "ep_acol"
-    d = post(client, gid, "/api/table/new_board").json                 # a new board keeps the system
-    assert d["system"] == "ep_acol"
-    d = post(client, gid, "/api/table/new_board", system="brl_fsp").json   # not offered: ignored
-    assert d["system"] == "ep_acol"
-    d = post(client, gid, "/api/table/new_board", team="PidginV4").json
-    assert d["system"] is None and d["code"]["sy"] == ""
-
-
-def test_a_link_carries_the_system(client):
-    gid = "creole-link"
-    d = post(client, gid, "/api/table/new_board", team="Creole", system="ep_prec").json
-    c = d["code"]
-    d = post(client, "creole-link2", "/api/table/load", deal=c["d"], seat=c["s"], dealer=str(c["dr"]),
-             vul=c["v"], team=c["t"], system=c["sy"], auction=c["a"]).json
-    assert d["team"] == "Creole" and d["system"] == "ep_prec"
-    r = post(client, "creole-link3", "/api/table/load", deal=c["d"], seat="S", team="Creole", system="nope")
-    assert r.status_code == 400
-
-
-def test_the_nets_are_told_the_system(client, monkeypatch):
-    gid = "creole-told"
-    seen = []
-    real = engine.choose_call
-    monkeypatch.setattr(engine, "choose_call",
-                        lambda bot, *a, **k: seen.append(playpimc.SYSTEMS.get()) or real(bot, *a, **k))
-    for _ in range(20):                                         # a deal can be passed out: deal again
-        post(client, gid, "/api/table/new_board", team="Creole", system="ep_acol", seat=0)
-        seen.clear()
-        post(client, gid, "/api/table/call", call=35)           # the user passes; the bots call after
-        if seen:
-            break
-    assert seen and all(s == (creole.ID["ep_acol"],) * 2 for s in seen)
-    assert playpimc.SYSTEMS.get() == (playpimc.VIENNA, playpimc.VIENNA)               # reset after
 
 
 def test_the_call_follows_the_system(client):

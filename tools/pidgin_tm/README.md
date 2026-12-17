@@ -94,9 +94,8 @@ go build -o pidgin_tm .
 go test ./...
 ```
 
-`bench200.pbn` holds the deals of `emergent.bench.board_json(i)` for i = 0..199
-(from `server/emergent/bench.py`). It is built into the exe.
-To make it again, run from the repository root:
+`bench200.pbn` holds 200 fixed bench deals. It is built into the exe. It was made by the
+benchmark module the server used to have (`server/emergent/bench.py`, in Git history), with:
 
 ```
 cd server && PYTHONPATH=. python -c "

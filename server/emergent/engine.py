@@ -1,15 +1,11 @@
 """The bot engine: how the server's bots choose a call and a card.
 
-Every surface asks here: the bid desk (/), the play desk (/play), the table (/table)
-and the machine APIs (/apis/bbo.php, /apis/brill/*). So a bot bids and plays the
-same way wherever it sits, and `CONFIG` is the one place its behaviour is set. It is
-read from the environment once, at import. A page may override search for one game
-(the /table toggle); nothing else is overridden anywhere.
+The machine APIs (/apis/bbo.php, /apis/brill/*) ask here, so `CONFIG` is the one place a
+bot's behaviour is set. It is read from the environment once, at import.
 
-The bots themselves are the desks' classes (`bidserver.FourSeatBot` and friends,
-`playdesk.PlayBot`), registered in `BID_MODELS` / `PLAY_MODELS` by their loaders.
-A bidding bot's `decide` is its one forward pass; its desk `view` draws from the
-same pass, so the call the page shows is the call the bot makes.
+The bots are `bidbots.FourSeatBot` and friends and `playbots.PlayBot`, registered in
+`BID_MODELS` / `PLAY_MODELS` by their loaders. A bidding bot's `decide` is its one
+forward pass.
 """
 from __future__ import annotations
 
@@ -47,8 +43,7 @@ class Config:
     # and on this box they are nearly all of the price.
     defence: str = "all"              # PLAY_SEARCH_DEFENCE: off / lead / all / only
     defence_from: int = 2             # PLAY_SEARCH_DEFENCE_FROM
-    # Bidding search (emergent/bidsearch.py): on /debug with the page's search toggle on, and
-    # always for a team that bids with search (Pidgin V2) on the table and the Brill API.
+    # Bidding search (emergent/bidsearch.py): for a team that bids with search (Pidgin V2).
     # The research settings: 32 belief-sampled deals, the net's top 3 calls,
     # leave its call only for a 50-point gain. A DD solve costs 30-500 ms on the droplet,
     # so the budget, not the sample count, usually decides how many deals are scored;
@@ -85,9 +80,8 @@ CONFIG = Config.from_env()
 class Registry(Mapping):
     """id -> bot, in manifest order, each bot loaded on its first lookup.
 
-    The ids, `in` and the manifest entries cost nothing, so a page can list every model
-    while a model nobody asks for takes no memory (the live site plays one team; the
-    other nets are /debug's). `registry[id]` and `.get(id)` load; `.values()` loads all."""
+    The ids, `in` and the manifest entries cost nothing, so every model can be listed
+    while a model nobody asks for takes no memory. `registry[id]` and `.get(id)` load; `.values()` loads all."""
 
     def __init__(self):
         self._entries = OrderedDict()   # id -> (manifest entry, loader)
@@ -135,15 +129,15 @@ class Registry(Mapping):
             self._bots.clear()
 
 
-BID_MODELS = Registry()    # id -> bidding bot, registered by bidserver.load_models
-PLAY_MODELS = Registry()   # id -> PlayBot, registered by playdesk.load_models
+BID_MODELS = Registry()    # id -> bidding bot, registered by bidbots.load_models
+PLAY_MODELS = Registry()   # id -> PlayBot, registered by playbots.load_models
 # One searcher per play bot, and it keeps the auction between `start` and `choose`:
-# every caller, from any page or API thread, takes this lock around the pair.
+# every caller, from any API thread, takes this lock around the pair.
 SEARCH_LOCK = threading.Lock()
 
 
 def default_bid_model():
-    """The bidding model id a page or API uses when none is asked for."""
+    """The bidding model id the APIs use when none is asked for."""
     if CONFIG.bid_model in BID_MODELS:
         return CONFIG.bid_model
     return next(iter(BID_MODELS), None)
@@ -156,7 +150,7 @@ def default_play_model():
 
 
 def search_on(search=None):
-    """A page's search setting, None meaning "the config's"."""
+    """A request's search setting, None meaning "the config's"."""
     return CONFIG.search if search is None else bool(search)
 
 
@@ -204,7 +198,7 @@ def choose_call(bot, hand, calls, dealer=0, vul=(False, False)):
     as [(call, p)] (Q instead of p for a net without a policy). Greedy, as in every match.
 
     `hand` is the caller's 52 card bits; `calls` a legal, unfinished auction from
-    `dealer`. The desks use dealer North, nobody vulnerable; the APIs the real ones.
+    `dealer`.
     """
     st = AuctionState.from_calls(list(calls), dealer=dealer)
     if st.ended:
@@ -225,8 +219,8 @@ _BID_SEARCH_LOCK = threading.Lock()
 
 
 def bid_searcher():
-    """The bidding searcher, its belief net loaded on first use (32 MB that only /debug
-    with search on needs). None, logged once, when the belief net is missing."""
+    """The bidding searcher, its belief net loaded on first use (32 MB that only a team
+    bidding with search needs). None, logged once, when the belief net is missing."""
     with _BID_SEARCH_LOCK:
         if "searcher" not in _BID_SEARCH:
             from emergent import bidsearch
@@ -237,39 +231,11 @@ def bid_searcher():
                     net, CONFIG.bid_samples, CONFIG.bid_k, CONFIG.bid_margin, CONFIG.bid_budget_ms,
                     CONFIG.bid_pmin, CONFIG.bid_min_samples)
                 bidsearch.log(f"belief net {CONFIG.belief} (step {ck.get('step')}) loaded; {CONFIG}")
-            except Exception as exc:                 # noqa: BLE001 -- the page still bids
+            except Exception as exc:                 # noqa: BLE001 -- the net still bids
                 bidsearch.log(f"no belief net ({exc!r}): the nets bid without search")
                 _BID_SEARCH["searcher"] = None
         return _BID_SEARCH["searcher"]
 
-
-def search_call(bot, hand, calls, dealer=0, vul=(False, False)):
-    """The bidding search's call for the seat on turn (/debug with search on).
-
-    The bot's own greedy call whenever the search cannot help: one candidate, no belief
-    net, over budget, or any error. Every search writes one line to the log."""
-    from emergent import bidsearch
-    st = AuctionState.from_calls(list(calls), dealer=dealer)
-    if st.ended:
-        raise ValueError("the auction is already over")
-    legal = legal_calls(bot, st)
-    d = bot.decide(torch.as_tensor(np.asarray(hand), dtype=torch.float32)[None], list(calls), dealer, vul, legal)
-    if CONFIG.bid_k <= 1 or not hasattr(bot, "batch_log_probs"):
-        return d["pick"]
-    searcher = bid_searcher()
-    if searcher is None:
-        return d["pick"]
-    try:
-        call, info = searcher.choose(bot, hand, list(calls), dealer, vul, d["policy"], legal)
-    except Exception as exc:                         # noqa: BLE001 -- fall back, never fail a bid
-        bidsearch.log(f"error ({exc!r}); the net's call {d['pick']} stands")
-        return d["pick"]
-    if info is not None:
-        bidsearch.log(f"[{getattr(bot, 'id', '?')}] " + bidsearch.describe(calls, dealer, info))
-    return call
-
-
-# ------------------------------------------------------------------ card play
 
 def searcher(bot):
     """PIMC over this play bot's own net, built on first use.

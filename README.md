@@ -4,8 +4,8 @@ Pidgin bids and plays contract bridge. **Pidgin V4** is the strongest team and t
 it bids with the Pidgin V3.1 bidding net (its own system, VieNNa) and plays the cards with a
 belief net plus PIMC double-dummy search ([docs/pidgin_v4.md](docs/pidgin_v4.md)).
 
-- **Play it in the browser, nothing to install:** <https://bridge.localgeek.jp/>
-- **Run it on your own computer:** [Set up](#set-up), then [Play against Pidgin](#play-against-pidgin).
+- **Seat it at your own table (Brill or BBO robot API):** <https://bridge.localgeek.jp/apis/brill/>
+- **Run it on your own computer:** [Set up](#set-up), then [Run the bot server](#run-the-bot-server).
 - **Train a bidder from scratch:** [Train from scratch](#train-from-scratch).
 
 The bidders learn from self-play with no expert auctions or bidding labels. Double-dummy (DD)
@@ -56,16 +56,14 @@ scripts/get_models.sh
 The download puts the released weights (about 400 MB) in `server/models/`. Training and
 model comparisons also need the DD dataset described below.
 
-## Play against Pidgin
+## Run the bot server
 
 ```bash
 scripts/serve.sh
 ```
 
-Open <http://localhost:8787>: the same table as the website, with Pidgin V4 as the default
-team. The Brill and BBO bot APIs run on the same port ([docs/serving.md](docs/serving.md)).
-Card play V4 stops searching after 0.6 s a card; on a slow machine set `PIMC_BUDGET_S=1000`
-for full-strength, deterministic play (slower).
+`curl http://localhost:8787/` lists the version and the teams, Pidgin V4 the default. The Brill
+and BBO bot APIs answer on the same port ([docs/serving.md](docs/serving.md)).
 
 ## Use the released models from the command line
 

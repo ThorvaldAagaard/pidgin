@@ -1,7 +1,6 @@
 # Pidgin V4
 
-Pidgin V4 is the default team of the table at <https://bridge.localgeek.jp/> and of the
-Brill and BBO APIs. Its team ID is `PidginV4`. It bids with the
+Pidgin V4 is the default team of the Brill and BBO APIs. Its team ID is `PidginV4`. It bids with the
 [Pidgin V3.1](pidgin_v3_1.md) bidding model (`pidginv3_1_bid_s20000.pt`), without bidding
 search, and plays the cards with **Pidgin card play V4**: a belief net and PIMC
 (Perfect Information Monte Carlo) search, with [card play V3](card_play.md#card-play-v3)

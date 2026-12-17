@@ -23,7 +23,7 @@ Every chair plays the chosen system: your partner and both opponents. The nets a
 |---|---|
 | 2/1 GF | **GIB / BBO** (`gib_bbo`), BEN 2/1 (`2/1`), EPBot cards: `ep_21gf`, `ep_gib`, `ep_gib-21gf`, `ep_ben-21gf`, `ep_lia-21gf`, `ep_qplus-21gf`, `ep_wbridge5-21gf`, `ep_brill` |
 | SAYC | **SAYC** (`SAYC`), EPBot cards: `ep_sayc`, `ep_ben`, `ep_wb5`, `ep_robo-sayc`, `ep_shark-sayc`, `ep_bluechip-sayc`, `ep_meadowlark` |
-| VieNNa | `VieNNa` (Pidgin's own system; [convention card](../server/emergent/bidserver_static/card.html)) |
+| VieNNa | `VieNNa` (Pidgin's own system) |
 | Acol | `ep_acol` |
 | Polish Club | `ep_wj` |
 | Precision | `ep_prec` |

@@ -1,6 +1,6 @@
 # Serving Pidgin
 
-The `server/` directory contains the [playable table](https://bridge.localgeek.jp/), debug table, benchmark, and bot APIs. See the [server guide](../server/README.md) for routes and request examples.
+The `server/` directory contains the bot APIs, live at <https://bridge.localgeek.jp/apis/brill/>. See the [server guide](../server/README.md) for routes and request examples.
 
 ## Run locally
 
@@ -67,13 +67,10 @@ the bidding-search step. For a copyable request, see the
 | Pidgin V3.2 (`PidginV3.2`) | The same Pidgin V3.1 bidding model, without bidding search | Pidgin card play V3, stored as `play_run18_s4000.pt`, no search |
 | Pidgin V4 (`PidginV4`) | The same Pidgin V3.1 bidding model, without bidding search | Pidgin card play V4: belief net `belief_v4_s34442.pt` + PIMC, card play V3 breaking ties |
 | BRL (`BRL`) | External BRL bidding baseline | The same Pidgin card play V2 as Pidgin V2 |
-| Creole (`Creole`) | Creole joint net `creole_bid_rl2_s4500.pt`, playing the bidding system picked at the table | m2 belief net `creole_belief_m2_s61962.pt` + PIMC, the joint net breaking ties ([Creole](creole.md)) |
+| Creole (`Creole`) | Creole joint net `creole_bid_rl2_s4500.pt`, playing the bidding system a request names | m2 belief net `creole_belief_m2_s61962.pt` + PIMC, the joint net breaking ties ([Creole](creole.md)) |
 
-A fresh table at / plays Creole in the VieNNa system (`TABLE_TEAM` in `server/emergent/tabledesk.py`,
-`DEFAULT_SYSTEM` in `server/emergent/creole.py`). `PidginV4` is the API default team: it answers a Brill or BBO request
-without `model`. Rated challenges are still played against `PidginV3.1` only
-(`RATED_TEAM` in `server/emergent/tabledesk.py`). Card play V2 and V3 have no policy, so the table's play hints quote the Pidgin V1 card-play model
-(`hints` in `teams.json`), loaded on the first hint.
+`PidginV4` is the API default team: it answers a Brill or BBO request without `model`.
+Creole bids the VieNNa system unless a request names another (`DEFAULT_SYSTEM` in `server/emergent/creole.py`).
 
 The filenames preserve checkpoint names because the manifests and loaders depend on them. For how the models were trained, see [Pidgin V1](pidgin_v1.md), [Pidgin V2](pidgin_v2.md), [Pidgin V3.1](pidgin_v3_1.md), [Pidgin V3.2](pidgin_v3_2.md), [Pidgin V4](pidgin_v4.md), [card play](card_play.md), and [bidding search](belief.md).
 

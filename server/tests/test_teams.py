@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from emergent import bidserver, engine, teams  # noqa: E402
+from emergent import server, engine, teams  # noqa: E402
 from tests.test_apis import deal, hand_text, play_board  # noqa: E402
 
 IDS = ["PidginV1", "BRL", "PidginV2", "PidginV3.1", "PidginV3.2", "PidginV4", "BrilliaNN", "Creole"]
@@ -30,8 +30,8 @@ class WithModel:
 
 @pytest.fixture(scope="module")
 def client():
-    bidserver.create_app()
-    return bidserver.app.test_client()
+    server.create_app()
+    return server.app.test_client()
 
 
 def test_teams_load_on_first_use(client):
@@ -46,7 +46,7 @@ def test_teams_load_on_first_use(client):
 
 def test_desk_models_load_on_first_use(client):
     """A fresh worker loads no net; the default team's first answer loads only its own."""
-    bidserver.create_app()
+    server.create_app()
     teams.TEAMS.clear()
     assert not engine.BID_MODELS.loaded() and not engine.PLAY_MODELS.loaded()
     assert "D_cw_s75k" in engine.BID_MODELS                  # listed all the same

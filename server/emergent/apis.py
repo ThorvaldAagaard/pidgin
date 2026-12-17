@@ -1,4 +1,4 @@
-"""Machine APIs on the bid desk's Flask app, for other sites' tables to seat our bots.
+"""The machine APIs, for other sites' tables to seat our bots.
 
 - ``GET /apis/bbo.php`` — the BridgeBase robot (``u_bm/robot.php``) contract: same query
   (``pov d v n e s w h``, ``botstyle`` ignored) and the same ``<sc_bm><r type="bid" .../>``
@@ -33,10 +33,9 @@ from flask import Response, jsonify, request
 
 from training.bridge.auction import AuctionState
 from training.bridge.calls import DOUBLE, PASS, REDOUBLE
-from emergent import creole, engine, playdesk, playpimc, teams
+from emergent import __version__ as VERSION, bidbots, creole, engine, playbots, playpimc, teams
 from emergent.deck import RANKS, SUITS, call_token, card_name, trick_best
 
-DESK = None                      # the live bid desk module, set by load()
 SEATS = "NESW"
 STRAINS = "CDHSN"                # bid index = (level - 1) * 5 + strain (cards are S H D C)
 
@@ -76,11 +75,6 @@ def parse_systems(a, creole_team: bool = False) -> tuple[int, int]:
     us = ours[(a.get("ourSystem") or SYSTEM_DEFAULTS["ourSystem"]).upper()]
     them = theirs[(a.get("theirSystem") or SYSTEM_DEFAULTS["theirSystem"]).upper()]
     return us, them
-
-
-def load(desk):
-    global DESK
-    DESK = desk
 
 
 # ------------------------------------------------------------------ parsing
@@ -201,7 +195,7 @@ def meaning(model_id: str, calls: list[int], call: int) -> tuple[str, bool]:
     the dealer, so it describes the same position in the model's own self-play. Returns
     (text, alert): alert when the named suit is usually not held 4+ long (artificial).
     """
-    table = DESK.corpus(model_id) or {}
+    table = bidbots.corpus(model_id) or {}
     entry = (table.get("-".join(call_token(c) for c in calls)) or {}).get("calls", {}).get(call_token(call))
     if call == PASS:
         return ("", False) if not entry else (f"{entry['hcp'][0]:.0f}-{entry['hcp'][2]:.0f} HCP", False)
@@ -301,7 +295,7 @@ def api_card(bot, *, seat: int, hand: list[int], dummy: list[int] | None, played
     Deterministic: the search is seeded by that view (see below) and never cut by the clock.
     ``systems``: (this seat's side, the opponents') bidding systems, for card play V4's belief net."""
     check_auction(calls)
-    contract = playdesk.contract_from_calls(calls, dealer)
+    contract = playbots.contract_from_calls(calls, dealer)
     if contract is None:
         raise ApiError("the auction was passed out: there is no play")
     declarer = contract["declarer"]
@@ -351,8 +345,8 @@ def api_card(bot, *, seat: int, hand: list[int], dummy: list[int] | None, played
             "trump": int(contract["trump"]), "declarer": declarer, "level": int(contract["level"]),
             "doubled": int(contract["doubled"]), "vul_ns": vul[0], "vul_ew": vul[1],
             "played": list(played), "bench_dd": None}
-    c = playdesk.contracts_of(game)
-    batch = playdesk.batch_of(game, c)
+    c = playbots.contracts_of(game)
+    batch = playbots.batch_of(game, c)
     if int(batch.to_play()[0]) != turn:
         raise ApiError("internal: play engine disagrees about whose turn it is")
     token = playpimc.SYSTEMS.set(systems)
@@ -363,6 +357,11 @@ def api_card(bot, *, seat: int, hand: list[int], dummy: list[int] | None, played
 
 
 # ------------------------------------------------------------------ routes
+
+def checkpoints() -> dict[str, dict[str, str]]:
+    """Each served team's weight files: they name the exact nets behind `version`."""
+    return {tid: {k: m[k] for k in ("bid", "play") if k in m} for tid, m in teams.MANIFEST.items()}
+
 
 def error(message: str, code: int = 400):
     return jsonify(error=message), code
@@ -423,7 +422,7 @@ def register(app):
                     text, _alert = meaning(mid, calls, call)
                 answer = f'<r type="bid" bid="{bid_token(call, "bbo")}" meaning={quoteattr(text)}/>'
             else:
-                contract = playdesk.contract_from_calls(calls, dealer)
+                contract = playbots.contract_from_calls(calls, dealer)
                 if contract is None:
                     raise ApiError("the auction was passed out: there is no play")
                 declarer = contract["declarer"]
@@ -451,16 +450,22 @@ def register(app):
                 f'c="n" model={quoteattr(mid)}>\n  {answer}\n</sc_bm>\n')
         return Response(body, mimetype="text/xml")
 
+    @app.get("/")
     @app.get("/apis/brill")
     @app.get("/apis/brill/")
     def api_brill_root():
-        return jsonify(ok=True, api="Brill Seat Robot API (BEN-compatible)",
+        return jsonify(ok=True, api="Brill Seat Robot API (BEN-compatible)", version=VERSION,
+                       checkpoints=checkpoints(),
                        models=list(teams.MANIFEST), default_model=teams.default_team(),
                        bid_models=list(engine.BID_MODELS), play_models=list(engine.PLAY_MODELS),
                        endpoints=["/apis/brill/bid", "/apis/brill/lead", "/apis/brill/play"],
                        playsSystems=list(OUR_SYSTEMS), readsSystems=list(READ_SYSTEMS), cardings=CARDINGS,
                        creoleSystems=list(CREOLE_SYSTEMS),
                        defaults=SYSTEM_DEFAULTS)
+
+    @app.get("/health")
+    def health():
+        return jsonify(ok=True, version=VERSION, checkpoints=checkpoints())
 
     def brill_team(a):
         """The team `model` (or `model_id`) names, or the default team; None: the single models

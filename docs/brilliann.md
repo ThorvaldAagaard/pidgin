@@ -10,7 +10,7 @@ rule-based Brill bridge bot. It is served on the site as the **BrilliaNN** team
   `dd268e63c0718fa16b57e52743e41551dca8511c4d1a267f6daa2b31539458f7`).
 - The same format as the [Pidgin V3.1](pidgin_v3_1.md) bidding model: stage `D5OWN4XC`,
   `FourSeatCompetitiveNet`, 38 calls, redouble on, sacrifice off, doubles from any seat.
-  The server's `FourSeatBot` (`server/emergent/bidserver.py`) reads these options from the
+  The server's `FourSeatBot` (`server/emergent/bidbots.py`) reads these options from the
   checkpoint.
 - It bids only. The BrilliaNN team plays its cards with Pidgin V4 card play.
 - Card play V4's belief net has no Brill system slot. The team's `"system": "2/1"` in
@@ -30,5 +30,5 @@ opposite a system it was not trained with.
 ## Serve it
 
 Put the checkpoint in `server/models/`. `server/models/models.json` lists it as
-`brilliann_bid_s20000` (the /debug bidding menu) and `server/models/teams.json` as the
+`brilliann_bid_s20000` (`model=brilliann_bid_s20000` on the APIs) and `server/models/teams.json` as the
 `BrilliaNN` team.

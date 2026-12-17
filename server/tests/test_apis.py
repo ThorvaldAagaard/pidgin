@@ -13,15 +13,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from emergent import apis, bidserver  # noqa: E402
+from emergent import apis, server  # noqa: E402
 
 SEATS, SUITS, RANKS = "NESW", "SHDC", "AKQJT98765432"
 
 
 @pytest.fixture(scope="module")
 def client():
-    bidserver.create_app()
-    return bidserver.app.test_client()
+    server.create_app()
+    return server.app.test_client()
 
 
 def hand_text(cards):
@@ -49,7 +49,7 @@ def play_board(client, hands, dealer, vul, board="1"):
         calls.append(apis.parse_call(tok))
         if apis.AuctionState.from_calls(calls).ended:
             break
-    contract = apis.playdesk.contract_from_calls(calls, dealer)
+    contract = apis.playbots.contract_from_calls(calls, dealer)
     if contract is None:
         return ctx, None
     declarer = contract["declarer"]
@@ -84,9 +84,22 @@ def play_board(client, hands, dealer, vul, board="1"):
     return ctx, played
 
 
-def test_root(client):
-    assert client.get("/apis/brill/").status_code == 200
-    assert client.get("/apis/brill").status_code == 200
+def test_root_says_the_version_and_the_weights(client):
+    """GET / is the API's description, as for Creole and Babel: version and each team's weights."""
+    from emergent import __version__, teams
+    root = client.get("/")
+    assert root.status_code == 200 and root.is_json
+    assert root.json == client.get("/apis/brill/").json == client.get("/apis/brill").json
+    assert root.json["version"] == __version__
+    assert root.json["checkpoints"]["PidginV4"] == {"bid": "pidginv3_1_bid_s20000.pt", "play": "belief_v4_s34442.pt"}
+    assert set(root.json["checkpoints"]) == set(teams.MANIFEST) == set(root.json["models"])
+    health = client.get("/health").json
+    assert health == {"ok": True, "version": __version__, "checkpoints": root.json["checkpoints"]}
+
+
+def test_the_table_site_is_gone(client):
+    for path in ("/table", "/play", "/card", "/debug", "/bench", "/api/table/state"):
+        assert client.get(path).status_code == 404, path
 
 
 def test_brill_origin_may_read(client):
@@ -128,24 +141,6 @@ def test_same_request_same_answer(client):
     assert client.get("/apis/brill/bid", query_string=q).json == client.get("/apis/brill/bid", query_string=q).json
 
 
-def test_bid_matches_desk(client):
-    """Dealer North, nobody vulnerable is the desk's setting: the API must pick the same call."""
-    desk = bidserver
-    rng = np.random.default_rng(0)
-    for _ in range(20):
-        owners = rng.permutation(np.repeat(np.arange(4), 13))
-        game = desk.new_game(owners)
-        while not desk.auction(game).ended:
-            seat = len(game["calls"]) % 4
-            ctx = "".join(apis.bid_token(c, "brill") for c in game["calls"])
-            hand = [c for c in range(52) if owners[c] == seat]
-            r = client.get("/apis/brill/bid", query_string={
-                "seat": SEATS[seat], "dealer": "N", "vul": "None", "ctx": ctx, "hand": hand_text(hand)})
-            api_call = apis.parse_call(r.json["bid"])
-            assert api_call == desk.net_pick(game)
-            desk.add_call(game, api_call)
-
-
 def test_filler_never_changes_the_card(client, monkeypatch):
     """The unseen cards are random filler: the chosen card and its probabilities must not move."""
     _, bot = apis.play_model(None)
@@ -153,7 +148,7 @@ def test_filler_never_changes_the_card(client, monkeypatch):
     calls = [apis.parse_call(t) for t in ("1S", "--", "2S", "--", "4S", "--", "--", "--")]
     ctx_play = []
     # play 9 cards with seed A, then compare the 10th decision under several fillers
-    declarer = apis.playdesk.contract_from_calls(calls, 0)["declarer"]
+    declarer = apis.playbots.contract_from_calls(calls, 0)["declarer"]
     dummy = (declarer + 2) % 4
     leader = (declarer + 1) % 4
     for i in range(9):
@@ -180,7 +175,7 @@ def test_declarer_card_comes_from_search(client):
     _, bot = apis.play_model(None)
     hands = deal(11)
     calls = [apis.parse_call(t) for t in ("1S", "--", "2S", "--", "4S", "--", "--", "--")]
-    declarer = apis.playdesk.contract_from_calls(calls, 0)["declarer"]
+    declarer = apis.playbots.contract_from_calls(calls, 0)["declarer"]
     dummy = (declarer + 2) % 4
     played = [apis.api_card(bot, seat=(declarer + 1) % 4, hand=hands[(declarer + 1) % 4],
                             dummy=None, played=[], calls=calls, dealer=0,
@@ -199,7 +194,7 @@ def test_card_play_is_deterministic_and_seat_free(client):
     hands = deal(31)
     ctx, played = play_board(client, hands, 0, "NS", board="31")
     calls = [apis.parse_call(ctx[i:i + 2]) for i in range(0, len(ctx), 2)]
-    contract = apis.playdesk.contract_from_calls(calls, 0)
+    contract = apis.playbots.contract_from_calls(calls, 0)
     declarer, trump = contract["declarer"], contract["trump"]
     dummy, leader = (declarer + 2) % 4, (declarer + 1) % 4
     for i in range(0, 52, 3):
@@ -267,7 +262,7 @@ def test_bbo_php_full_board(client):
             break
         r = client.get("/apis/bbo.php", query_string={**q, "pov": SEATS[(dealer + len(h)) % 4], "h": "-".join(h)})
         h.append(re.search(r'bid="([^"]*)"', r.get_data(as_text=True)).group(1).lower())
-    contract = apis.playdesk.contract_from_calls(calls, dealer)
+    contract = apis.playbots.contract_from_calls(calls, dealer)
     if contract is None:
         return
     declarer = contract["declarer"]

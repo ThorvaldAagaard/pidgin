@@ -15,8 +15,7 @@
   "bid_family": "brl",
   "bid_search": false,
   "play": "play_run6_s36-38k.pt",
-  "play_family": "dmc",
-  "hints": "play_E48_wideleagueH.pt"
+  "play_family": "dmc"
  },
  {
   "id": "PidginV2",
@@ -25,8 +24,7 @@
   "bid": "pidginv2_bid_s40000.pt",
   "bid_search": true,
   "play": "play_run6_s36-38k.pt",
-  "play_family": "dmc",
-  "hints": "play_E48_wideleagueH.pt"
+  "play_family": "dmc"
  },
  {
   "id": "PidginV3.1",
@@ -34,8 +32,7 @@
   "bid": "pidginv3_1_bid_s20000.pt",
   "bid_search": false,
   "play": "play_run6_s36-38k.pt",
-  "play_family": "dmc",
-  "hints": "play_E48_wideleagueH.pt"
+  "play_family": "dmc"
  },
  {
   "id": "PidginV3.2",
@@ -43,8 +40,7 @@
   "bid": "pidginv3_1_bid_s20000.pt",
   "bid_search": false,
   "play": "play_run18_s4000.pt",
-  "play_family": "dmc",
-  "hints": "play_E48_wideleagueH.pt"
+  "play_family": "dmc"
  },
  {
   "id": "PidginV4",
@@ -53,8 +49,7 @@
   "bid_search": false,
   "play": "belief_v4_s34442.pt",
   "play_family": "pimc",
-  "tie": "play_run18_s4000.pt",
-  "hints": "play_E48_wideleagueH.pt"
+  "tie": "play_run18_s4000.pt"
  },
  {
   "id": "BrilliaNN",
@@ -65,7 +60,6 @@
   "play": "belief_v4_s34442.pt",
   "play_family": "pimc",
   "tie": "play_run18_s4000.pt",
-  "hints": "play_E48_wideleagueH.pt",
   "system": "2/1"
  },
  {
@@ -76,7 +70,6 @@
   "bid_family": "creole",
   "bid_search": false,
   "play": "creole_belief_m2_s61962.pt",
-  "play_family": "creole",
-  "hints": "play_E48_wideleagueH.pt"
+  "play_family": "creole"
  }
 ]

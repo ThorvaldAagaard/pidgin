@@ -1,4 +1,4 @@
-"""Bidding search for /debug: sample the hidden hands from a belief net, play the
+"""Bidding search for a team that bids with it (Pidgin V2): sample the hidden hands from a belief net, play the
 auction out with the bidding net, score the contracts double dummy.
 
 A port of bridge_new/experiments/belief_multi (bid_search.py, sample_eval.shape; E57

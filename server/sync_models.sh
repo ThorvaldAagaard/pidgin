@@ -25,14 +25,14 @@ PY
 copy() { copy_ck "$SRC/runs/$1" "$2"; }   # copy <run>/<file> <name>, from the lab
 copy E46_brlstyle_league_l1.0_40k/ckpt_step40000.pt E46_s40k.pt   # +0.89 IMP/board vs E28 s50k
 
-echo "==> bidding snapshots from this repo's runs/ (the light-opening runs; /debug's menu)"
+echo "==> bidding snapshots from this repo's runs/ (the light-opening runs)"
 PUBLIC=${PUBLIC:-$(cd .. && pwd)}
 copy_ck "$PUBLIC/runs/box_pull/g_s2o_hi/3/ckpt_step60000.pt" hi3_s60k.pt          # +0.35 vs D, light openings
 copy_ck "$PUBLIC/runs/exp_20260930/g_s2o_hi3_lo/ckpt_step28000.pt" lo_s28k.pt     # light-opening penalty
 
 copy brl_opponent/mix_ben/ckpt_step20000.pt pidginv3_1_bid_s20000.pt   # Pidgin V3.1 (docs/pidgin_v3_1.md)
 
-echo "==> belief net for /debug's bidding search (emergent/bidsearch.py): float16, no system head"
+echo "==> belief net for the bidding search (emergent/bidsearch.py): float16, no system head"
 BELIEF=${BELIEF:-$SRC/experiments/belief_multi/runs/r2/last.pt}
 python3 - "$BELIEF" models/belief_r2.pt <<'PY'
 import sys, torch
