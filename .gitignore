@@ -39,3 +39,7 @@ belief/data/*
 qnet/auc/
 qnet/pos/
 qnet/*.log
+
+# Built table-manager binaries; ship them as release files, not in Git.
+tools/pidgin_tm/pidgin_tm
+tools/pidgin_tm/pidgin_tm.exe
