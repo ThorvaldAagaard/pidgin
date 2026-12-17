@@ -8,7 +8,8 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 \
     MPLCONFIGDIR=/tmp/mpl BRILL_DEFAULT_MODEL=PidginV4 \
-    PLAY_SEARCH_DEFENCE_FROM=0
+    PLAY_SEARCH_DEFENCE_FROM=0 \
+    PIDGIN_TEAMS=PidginV1,BRL,PidginV2,PidginV3.1,PidginV3.2,PidginV4
 WORKDIR /app
 
 # torch from the CPU-only index: the default wheel drags in ~2GB of CUDA.
