@@ -1,11 +1,16 @@
-# Pidgin — bridge bidding from self-play
+# Pidgin — bridge bots from self-play
 
-Train a bridge bidder from random weights through the Pidgin V1 recipe: grounding,
-own-contract self-play, a simplicity fine-tune, and table-score self-play.
-The bidder sees its own hand and public calls. Double-dummy (DD) trick tables
-show how many tricks can be taken with perfect play and all hands visible. They
-supply training targets and rewards; they are never bidder inputs.
-No expert auctions or bidding labels are required.
+Pidgin bids and plays contract bridge. **Pidgin V4** is the strongest team and the default:
+it bids with the Pidgin V3.1 bidding net (its own system, VieNNa) and plays the cards with a
+belief net plus PIMC double-dummy search ([docs/pidgin_v4.md](docs/pidgin_v4.md)).
+
+- **Seat it at your own table (Brill or BBO robot API):** <https://bridge.localgeek.jp/apis/brill/>
+- **Run it on your own computer:** [Set up](#set-up), then [Run the bot server](#run-the-bot-server).
+- **Train a bidder from scratch:** [Train from scratch](#train-from-scratch).
+
+The bidders learn from self-play with no expert auctions or bidding labels. Double-dummy (DD)
+trick tables, which show how many tricks each side takes with perfect play and all hands
+visible, supply training targets and rewards; they are never bidder inputs.
 
 ## What is here
 
@@ -16,7 +21,7 @@ No expert auctions or bidding labels are required.
 | `belief/` | Belief net for the bidding search ([docs/belief.md](docs/belief.md)). |
 | `qnet/` | Card-play Q-net trainer and its data pipeline ([docs/card_play.md](docs/card_play.md)). |
 | `cardplay/` | Self-play trainer for card play V2 and V3 ([cardplay/README.md](cardplay/README.md)). |
-| `docs/` | How each served model was trained: [Pidgin V1](docs/pidgin_v1.md), [Pidgin V2](docs/pidgin_v2.md), [Pidgin V3.1](docs/pidgin_v3_1.md), [Pidgin V3.2](docs/pidgin_v3_2.md), [Pidgin V4](docs/pidgin_v4.md), [belief](docs/belief.md), [card play](docs/card_play.md). How they score: [results](docs/results.md). How simple they bid: [simplicity](docs/simplicity.md). |
+| `docs/` | How each served model was trained: [Pidgin V1](docs/pidgin_v1.md), [Pidgin V2](docs/pidgin_v2.md), [Pidgin V3.1](docs/pidgin_v3_1.md), [Pidgin V3.2](docs/pidgin_v3_2.md), [Pidgin V4](docs/pidgin_v4.md), [BrilliaNN](docs/brilliann.md) (Thorvald Aagaard's net), [Creole](docs/creole.md) (one net, 33 bidding systems), [belief](docs/belief.md), [card play](docs/card_play.md). How they score: [results](docs/results.md). How simple they bid: [simplicity](docs/simplicity.md). |
 | `scripts/` | Commands to use the models: download, bid, generate auctions, serve ([scripts/README.md](scripts/README.md)). |
 | `tools/` | Matches, dashboard, analysis. |
 
@@ -24,6 +29,8 @@ No expert auctions or bidding labels are required.
 
 | | |
 |---|---|
+| Pidgin V4 card play vs V3.1 card play, against Lia | +1.25 ± 0.82 IMPs/board, paired (200 boards) |
+| Pidgin V4 vs Lia, full play | +1.12 ± 0.89 IMPs/board (200 boards) |
 | Pidgin V2 vs Pidgin V1, bidding | +0.37 ± 0.03 IMPs/board (160,000 boards) |
 | Pidgin V3.1 vs BRL, bidding | +0.20 ± 0.06 IMPs/board (160,000 fresh boards) |
 | Pidgin V1 vs BRL, bidding | −0.38 ± 0.03 IMPs/board (160,000 boards) |
@@ -46,23 +53,26 @@ python -m pip install -r server/requirements.txt
 scripts/get_models.sh
 ```
 
-The download puts released weights in `server/models/`. Training and model
-comparisons also need the DD dataset described below.
+The download puts the released weights (about 400 MB) in `server/models/`. Training and
+model comparisons also need the DD dataset described below.
 
-## Use the released models
+## Run the bot server
 
 ```bash
-python scripts/bid.py AKQ2.JT9.876.543 --auction "1H P" --model PidginV1
+scripts/serve.sh
+```
+
+`curl http://localhost:8787/` lists the version and the teams, Pidgin V4 the default. The Brill
+and BBO bot APIs answer on the same port ([docs/serving.md](docs/serving.md)).
+
+## Use the released models from the command line
+
+```bash
+python scripts/bid.py AKQ2.JT9.876.543 --auction "1H P" --model PidginV4
 python scripts/generate_auctions.py --n 100000 --out auctions.npz --pbn auctions.txt
-scripts/serve.sh                                         # the site and APIs on localhost:8787
 ```
 
-The first command prints the chosen call and the four most likely legal calls:
-
-```text
-PidginV1 as S: 1S
-   1S  0.916
-```
+The first command prints the chosen call and the most likely legal calls.
 
 The hand uses spades.hearts.diamonds.clubs, with `T` for ten. `--auction` is the
 public calls so far (`P` means pass); the hand belongs to the next player to call.
@@ -72,9 +82,9 @@ through the Brill API also uses bidding search, so its calls can differ from
 the scripts.
 `generate_auctions.py --help` describes its options and output format.
 
-## Quick start
+## Train from scratch
 
-Run commands from this checkout:
+A smoke run checks the training pipeline. Run commands from this checkout:
 
 ```bash
 python -m pip install -e ".[dev]"

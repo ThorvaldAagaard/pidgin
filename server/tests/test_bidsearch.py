@@ -1,4 +1,4 @@
-"""The bidding search (emergent/bidsearch.py): /debug with search on, nowhere else.
+"""The bidding search (emergent/bidsearch.py).
 
     python3 -m pytest -q tests/test_bidsearch.py
 """
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from training.bridge.auction import AuctionState  # noqa: E402
-from emergent import bidserver, bidsearch, engine  # noqa: E402
+from emergent import server, bidsearch, engine  # noqa: E402
 from emergent.deck import owners_to_bitmaps, owners_to_pbn  # noqa: E402
 
 PASS = 35
@@ -23,8 +23,8 @@ PASS = 35
 @pytest.fixture(scope="module")
 def client():
     if not engine.BID_MODELS:
-        bidserver.create_app()
-    return bidserver.app.test_client()
+        server.create_app()
+    return server.app.test_client()
 
 
 @pytest.fixture(scope="module")
@@ -100,29 +100,3 @@ def test_search_picks_a_legal_call_and_falls_back(searcher):
         call, info = late.choose(bot, hand, calls, 0, (False, False), d["policy"], legal)
         assert call == d["pick"] and "over budget" in info["skip"]
         assert "net's call" not in bidsearch.describe(calls, 0, info)
-
-
-def test_search_runs_only_on_debug_with_search_on(client, monkeypatch):
-    """/debug + search on: the auction goes through the search. Search off, or /: never."""
-    seen = []
-
-    def spy(bot, hand, calls, dealer=0, vul=(False, False)):
-        seen.append((bot.id, list(calls), dealer, vul))
-        return engine.choose_call(bot, hand, calls, dealer, vul)[0]
-
-    monkeypatch.setattr(engine, "search_call", spy)
-    h = {"X-Game": "bs-debug"}
-    d = client.post("/api/table/debug", json={"dealer": "E", "vul": "ew", "model": "hi3_s60k"}, headers=h).json
-    assert d["debug"] and "error" not in d                           # a random deal, hi3 bids
-    client.post("/api/table/hints", json={"search": True}, headers=h)
-    assert client.post("/api/table/step", headers=h).status_code == 200
-    assert seen == [("hi3_s60k", [], 1, (False, True))]              # the picked net, dealer, vul
-    client.post("/api/table/hints", json={"search": False}, headers=h)
-    client.post("/api/table/step", headers=h)
-    assert len(seen) == 1                                            # off: the plain net
-    h = {"X-Game": "bs-main"}                                        # /: never
-    client.post("/api/table/hints", json={"search": True}, headers=h)
-    d = client.post("/api/table/new_board", json={}, headers=h).json      # the nets bid up to South
-    assert d["phase"] == "auction" and not d["debug"]
-    client.post("/api/table/call", json={"call": PASS}, headers=h)  # and on after South's pass
-    assert len(seen) == 1

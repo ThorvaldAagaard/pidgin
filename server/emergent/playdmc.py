@@ -150,7 +150,6 @@ class DMCPlayBot:
         self.net.load_state_dict(ck["net"], assign=True)
         self.net.eval()
         self.step = ck["step"]
-        self.hint_file = None     # teams.json "hints": the policy net the table's hints quote
 
     @torch.no_grad()
     def values(self, contracts, batch):

@@ -4,7 +4,8 @@ For each card, the belief net (52M-parameter GLU MLP) gives every hidden card's 
 from the seat's view: auction, play so far, and both pairs' bidding systems. Layouts are drawn card
 by card from those probabilities (respecting known voids), importance-weighted until the effective
 sample size reaches MIN_ESS, resampled to K, and the distinct layouts are solved double dummy,
-most-drawn first, until BUDGET_S runs out (at least MIN_SOLVED of them). The
+most-drawn first, until BUDGET_S runs out (at least MIN_SOLVED of them; API requests, which pass a
+seed, solve all K so their answers do not depend on the machine). The
 card with the best mean DD tricks wins; cards within TIE_EPS tricks of it count as tied, and the
 tie goes to card play V3's choice (run 18, Pidgin V3.2) when V3 picks one of them, else to a seeded
 random tied card. Measured: +0.81 IMPs a board vs Lia, +1.15 vs Brill over V3.1 cards (docs/pidgin_v4.md).
@@ -15,10 +16,9 @@ default, VieNNa at both sides.
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
-import os
 import threading
-import time
 
 import numpy as np
 import torch
@@ -32,15 +32,63 @@ VIENNA, SAYC, TWO_OVER_ONE, WBRIDGE5 = 0, 1, 2, 3
 # (our side's system, the opponents' system), relative to the seat on turn
 SYSTEMS: contextvars.ContextVar[tuple[int, int]] = contextvars.ContextVar("systems", default=(VIENNA, VIENNA))
 
-K, N_RAW, MAX_RAW, MIN_ESS, TIE_EPS = 64, 256, 4096, 16.0, 0.05
-# DD solving stops after this many seconds once MIN_SOLVED layouts are in (most-drawn first):
-# the opening tricks would otherwise take ~2 s a card on the 1-vCPU server.
-BUDGET_S, MIN_SOLVED = float(os.environ.get("PIMC_BUDGET_S", "0.6")), 16
+
+@contextlib.contextmanager
+def systems(pair):
+    """Set SYSTEMS to `pair` (our, their system ids) for the block; None leaves it as it is."""
+    if pair is None:
+        yield
+        return
+    token = SYSTEMS.set(tuple(pair))
+    try:
+        yield
+    finally:
+        SYSTEMS.reset(token)
+
+K, N_RAW, MAX_RAW, MIN_ESS = 64, 256, 4096, 16.0
+TEMP, TIE_EPS, LEAD_PRIOR_W = 1.3, 15.0, 30.0
 TRUMP_OF_STRAIN = [3, 2, 1, 0, 4]       # bid strain C D H S N -> card suit (S H D C), 4 = notrump
 SUIT = np.arange(52) // 13
 RANKS = "AKQJT98765432"
 AUC_DIM = 35 * 4 + 35 + 35 + 4 * 39
 STATE_DIM = IN_DIM + AUC_DIM + 8
+
+
+def contract_score(level: int, strain_idx: int, tricks: int, doubled: int = 0, vulnerable: bool = False) -> int:
+    """Duplicate bridge score from declarer's perspective; doubled is 0, 1 (X), or 2 (XX)."""
+    needed = level + 6
+    if tricks < needed:
+        down = needed - tricks
+        if doubled == 0:
+            return -(100 if vulnerable else 50) * down
+        if vulnerable:
+            penalty = 200 + 300 * (down - 1)
+        elif down == 1:
+            penalty = 100
+        elif down <= 3:
+            penalty = 100 + 200 * (down - 1)
+        else:
+            penalty = 500 + 300 * (down - 3)
+        return -penalty * (2 if doubled == 2 else 1)
+    per_trick = 20 if strain_idx <= 1 else 30
+    base = per_trick * level + (10 if strain_idx == 4 else 0)
+    contract_points = base * (1, 2, 4)[doubled]
+    score = contract_points + (50 if doubled == 1 else (100 if doubled == 2 else 0))
+    score += (500 if vulnerable else 300) if contract_points >= 100 else 50
+    over = tricks - needed
+    if doubled == 0:
+        score += over * per_trick
+    else:
+        score += over * (200 if vulnerable else 100) * (2 if doubled == 2 else 1)
+    if level == 6:
+        score += 750 if vulnerable else 500
+    elif level == 7:
+        score += 1500 if vulnerable else 1000
+    return score
+
+
+def score_table(level: int, strain_idx: int, doubled: int, vulnerable: bool) -> np.ndarray:
+    return np.array([contract_score(level, strain_idx, t, doubled, vulnerable) for t in range(14)], dtype=np.float64)
 
 
 # ------------------------------------------------------------------ net
@@ -230,16 +278,12 @@ def hand_pbn(cards) -> str:
     return ".".join("".join(RANKS[c % 13] for c in sorted(cards) if c // 13 == su) for su in range(4))
 
 
-def solve_many(jobs, budget_s=float("inf"), min_solved=0):
-    """DD tricks per legal card for each (hands, leader, trick so far, trump); one DDS call per deal.
-    Stops early, after at least `min_solved` deals, once `budget_s` seconds have passed."""
-    from endplay.dds import solve_board
+def solve_many(jobs):
+    """DD tricks per legal card for each (hands, leader, trick so far, trump); one DDS call per deal."""
+    from training.bridge.dds import solve_board      # one solve at a time, process-wide
     from endplay.types import Card, Deal, Denom, Player
     out = []
-    t0 = time.perf_counter()
     for rem, leader, trick, trump in jobs:
-        if len(out) >= min_solved and time.perf_counter() - t0 > budget_s:
-            break
         d = Deal("N:" + " ".join(hand_pbn(h) for h in rem))
         d.trump = Denom(trump)
         d.first = Player(leader)
@@ -249,13 +293,17 @@ def solve_many(jobs, budget_s=float("inf"), min_solved=0):
     return out
 
 
-def pimc_values(bd: Board, hist, leader, ctrl, bel_rel, rng):
-    """(cards, mean DD tricks per card) over K belief-weighted layouts. Seats are counted from
+def pimc_solve_table(bd: Board, hist, leader, ctrl, bel_rel, rng):
+    """(cards, dd_tricks_tab, counts) over K softened-belief-weighted layouts. Seats are counted from
     `ctrl` throughout, so the same view turned round the table draws the same layouts."""
     owner = (bd.owner - ctrl) % 4
     p = position(owner, hist, (bd.decl - ctrl) % 4, 0)
     leader = (leader - ctrl) % 4
     bel = bel_rel.numpy().astype(np.float64)
+    if TEMP != 1.0:
+        bel = np.power(np.clip(bel, 0.0, None), 1.0 / TEMP)
+        s_bel = bel.sum(axis=-1, keepdims=True)
+        bel = np.where(s_bel > 0, bel / np.where(s_bel > 0, s_bel, 1.0), bel)
     Ls, lws = [], []
     while True:
         L, lw = draw(owner, p, bel, N_RAW, rng)
@@ -273,17 +321,16 @@ def pimc_values(bd: Board, hist, leader, ctrl, bel_rel, rng):
     gone = set(hist[:p["start"]])
     jobs = [([[c for c in range(52) if lay[c] == s and c not in gone] for s in range(4)], leader, p["trick"], bd.trump)
             for lay in L[u]]
-    sols = solve_many(jobs, BUDGET_S, MIN_SOLVED)
-    cnt = cnt[:len(sols)]
+    sols = solve_many(jobs)
     cards = sorted(sols[0])
-    tab = np.array([[s[c] for c in cards] for s in sols], dtype=np.float64)
-    return cards, (cnt[:, None] * tab).sum(0) / cnt.sum()
+    tab = np.array([[s[c] for c in cards] for s in sols], dtype=np.int32)
+    return cards, tab, cnt.astype(np.float64)
 
 
 # ------------------------------------------------------------------ bot
 
 class PimcPlayBot:
-    """Card play V4. `tie` is the card player that breaks PIMC ties (card play V3)."""
+    """Card play V4 / Creole V2. `tie` is the card player that breaks PIMC ties (card play V3)."""
 
     def __init__(self, path: str, tie):
         st = torch.load(path, map_location="cpu", weights_only=True)
@@ -292,6 +339,17 @@ class PimcPlayBot:
         self.net.load_state_dict(st["net"])
         self.tie = tie
         self.lock = threading.Lock()
+
+    def belief(self, bd, hist, nxt, ctrl):
+        """(52, 4) owner probabilities from `ctrl`'s view."""
+        return belief(self.net, bd, hist, nxt, ctrl)
+
+    def tiebreak(self, contracts, batch, search, seed) -> int:
+        """The card that settles a PIMC tie: card play V3's choice."""
+        return int(self.tie.choose_card(contracts, batch, search, seed)[0])
+
+    def card_logits(self, contracts, batch) -> torch.Tensor | None:
+        return None
 
     def choose_card(self, contracts, batch, search=None, seed=None):
         c = contracts.subset([0]) if len(contracts) > 1 else contracts
@@ -305,19 +363,48 @@ class PimcPlayBot:
         us, them = SYSTEMS.get()
         sys_ns_ew = (us, them) if ctrl % 2 == 0 else (them, us)
         trump = int(c.trump[0])
+        level = int(c.level[0])
+        strain = TRUMP_OF_STRAIN.index(trump)
+        doubled = int(c.doubled[0])
+        vns, vew = bool(c.vul_ns[0]), bool(c.vul_ew[0])
         bd = Board(c.owner[0].numpy(), [int(x) for x in c.calls[0, :int(c.n_calls[0])]], int(c.dealer[0]), decl,
-                   int(c.level[0]), TRUMP_OF_STRAIN.index(trump), int(c.doubled[0]),
-                   bool(c.vul_ns[0]), bool(c.vul_ew[0]), sys_ns_ew)
+                   level, strain, doubled, vns, vew, sys_ns_ew)
         leader = int(batch.leader[0])
         rng = np.random.default_rng(seed)
         with self.lock, torch.inference_mode():
-            bel = belief(self.net, bd, hist, legal[0], ctrl)
-            cards, mean = pimc_values(bd, hist, leader, ctrl, bel, rng)
-        tied = [cards[i] for i in np.flatnonzero(mean >= mean.max() - TIE_EPS)]
-        card = int(rng.choice(tied))
-        if len(tied) > 1:
-            v3 = int(self.tie.choose_card(contracts, batch, search, seed)[0])
-            if v3 in tied:
-                card = v3
-        order = np.argsort(-mean, kind="stable")
-        return card, [(cards[i], float(mean[i])) for i in order[:4]]
+            bel = self.belief(bd, hist, legal[0], ctrl)
+            cards, tab, cnt = pimc_solve_table(bd, hist, leader, ctrl, bel, rng)
+
+        decl_side = decl % 2
+        actor_is_decl = (actor % 2) == decl_side
+        decl_tricks_so_far = int(batch.tricks_won[0, decl_side])
+        rem_tricks = 13 - batch.trick_no
+        decl_total = (decl_tricks_so_far + tab) if actor_is_decl else (decl_tricks_so_far + (rem_tricks - tab))
+        decl_vul = vns if decl_side == 0 else vew
+        scores = score_table(level, strain, doubled, decl_vul)[decl_total]
+        side_scores = scores if actor_is_decl else -scores
+        val = (cnt[:, None] * side_scores).sum(0) / cnt.sum()
+
+        logits = None
+        if LEAD_PRIOR_W > 0.0 and batch.t == 0:
+            logits = self.card_logits(contracts, batch)
+            if logits is not None:
+                logp = torch.log_softmax(logits, dim=-1)
+                prior = np.array([float(logp[cd]) for cd in cards], dtype=np.float64)
+                val = val + LEAD_PRIOR_W * prior
+
+        tied = [cards[i] for i in np.flatnonzero(val >= val.max() - TIE_EPS)]
+        if len(tied) == 1:
+            card = tied[0]
+        else:
+            if logits is None:
+                logits = self.card_logits(contracts, batch)
+            if logits is not None:
+                card = max(tied, key=lambda cd: float(logits[cd]))
+            else:
+                card = int(rng.choice(tied))
+                pick = self.tiebreak(contracts, batch, search, seed)
+                if pick in tied:
+                    card = pick
+        order = np.argsort(-val, kind="stable")
+        return card, [(cards[i], float(val[i])) for i in order[:4]]

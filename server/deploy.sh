@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ship the bid desk to bridge.localgeek.jp. The nginx site and the systemd
+# Ship the bot APIs to bridge.localgeek.jp. The nginx site and the systemd
 # unit are not in this repo.
 #
 #   ./sync_models.sh && ./deploy.sh               # newest snapshots from the lab
@@ -8,7 +8,15 @@ set -euo pipefail
 
 # The server address stays out of Git: set DEPLOY_HOST, or put DEPLOY_HOST=user@host
 # in server/.deploy.env (git-ignored).
-[ -f "$(dirname "$0")/.deploy.env" ] && . "$(dirname "$0")/.deploy.env"
+# Values may be op:// references (1Password); `op inject` resolves them.
+DEPLOY_ENV="$(dirname "$0")/.deploy.env"
+if [ -f "$DEPLOY_ENV" ]; then
+  if grep -q 'op://' "$DEPLOY_ENV"; then
+    eval "$(op inject -i "$DEPLOY_ENV")"
+  else
+    . "$DEPLOY_ENV"
+  fi
+fi
 HOST="${DEPLOY_HOST:?set DEPLOY_HOST=user@host or write it to server/.deploy.env}"
 APP="/opt/bridge/app"
 VENV="/opt/bridge/venv"
@@ -24,7 +32,7 @@ for manifest in models/models.json models/play_models.json; do
 done
 python3 -c "import json; [open('models/'+f).close() for m in json.load(open('models/teams.json')) for f in (m['bid'], m['play'], m.get('sampler', m['play']), m.get('hints', m['play']))]" \
   || { echo "models/teams.json names a missing file"; exit 1; }
-[ -f models/belief_r2.pt ] || { echo "models/belief_r2.pt missing (/debug's bidding search): ./sync_models.sh"; exit 1; }
+[ -f models/belief_r2.pt ] || { echo "models/belief_r2.pt missing (Pidgin V2's bidding search): ./sync_models.sh"; exit 1; }
 
 echo "==> syncing code + models to $HOST:$APP"
 ssh "$HOST" "mkdir -p $APP"
@@ -46,12 +54,10 @@ fi
 chown -R bridge:bridge /opt/bridge
 chmod 750 /opt/bridge
 systemctl restart bridge
-for i in $(seq 1 30); do curl -sf localhost:3500/api/state -o /dev/null && break; sleep 1; done
+for i in $(seq 1 30); do curl -sf localhost:3500/health -o /dev/null && break; sleep 1; done
 systemctl is-active bridge
-curl -sf localhost:3500/ -o /dev/null && echo "table page ok"
-curl -sf localhost:3500/api/table/state -o /dev/null && echo "table api ok"
-curl -sf localhost:3500/api/state -o /dev/null && echo "bid desk api ok"
-curl -sf localhost:3500/api/play/state -o /dev/null && echo "play desk api ok"
+curl -sf localhost:3500/health && echo
+curl -sf localhost:3500/apis/brill/ -o /dev/null && echo "brill api ok"
 REMOTE
 
 echo "==> done: https://bridge.localgeek.jp"

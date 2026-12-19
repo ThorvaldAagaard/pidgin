@@ -12,10 +12,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from emergent import bidserver, engine, teams  # noqa: E402
+from emergent import server, engine, teams  # noqa: E402
 from tests.test_apis import deal, hand_text, play_board  # noqa: E402
 
-IDS = ["PidginV1", "BRL", "PidginV2", "PidginV3.1", "PidginV3.2"]
+IDS = ["PidginV1", "BRL", "PidginV2", "PidginV3.1", "PidginV3.2", "PidginV4", "BrilliaNN", "Creole"]
 
 
 class WithModel:
@@ -30,8 +30,8 @@ class WithModel:
 
 @pytest.fixture(scope="module")
 def client():
-    bidserver.create_app()
-    return bidserver.app.test_client()
+    server.create_app()
+    return server.app.test_client()
 
 
 def test_teams_load_on_first_use(client):
@@ -46,7 +46,7 @@ def test_teams_load_on_first_use(client):
 
 def test_desk_models_load_on_first_use(client):
     """A fresh worker loads no net; the default team's first answer loads only its own."""
-    bidserver.create_app()
+    server.create_app()
     teams.TEAMS.clear()
     assert not engine.BID_MODELS.loaded() and not engine.PLAY_MODELS.loaded()
     assert "D_cw_s75k" in engine.BID_MODELS                  # listed all the same
@@ -89,3 +89,60 @@ def test_team_bid_search_is_deterministic(client):
     q = {"seat": "N", "dealer": "N", "vul": "None", "ctx": "", "hand": hand_text(deal(11)[0]), "model": "PidginV2"}
     assert teams.TEAMS["PidginV2"].bid_search
     assert client.get("/apis/brill/bid", query_string=q).json == client.get("/apis/brill/bid", query_string=q).json
+
+
+def test_brilliann_cards_read_its_auctions_as_2_over_1(client, monkeypatch):
+    """teams.json "system": card play V4 reads the BrilliaNN pair as 2/1, the belief-net slot that
+    best fits BrilliaNN's auctions; ourSystem=PIDGIN:VIENNA still says VieNNa."""
+    from emergent import playpimc
+    team = teams.get("BrilliaNN")
+    assert team.system == playpimc.TWO_OVER_ONE and teams.get("PidginV4").system is None
+    seen = []
+    real = type(team.play).choose_card
+
+    def spy(self, *a, **k):
+        seen.append(playpimc.SYSTEMS.get())
+        return real(self, *a, **k)
+    monkeypatch.setattr(type(team.play), "choose_card", spy)
+    h = deal(3)
+    q = {"seat": "E", "dealer": "N", "vul": "None", "ctx": "1C------", "hand": hand_text(h[1]),
+         "model": "BrilliaNN"}
+    assert client.get("/apis/brill/lead", query_string=q).status_code == 200
+    assert client.get("/apis/brill/lead", query_string={**q, "ourSystem": "PIDGIN:VIENNA"}).status_code == 200
+    assert client.get("/apis/brill/lead", query_string={**q, "model": "PidginV4"}).status_code == 200
+    T = playpimc.TWO_OVER_ONE
+    assert seen == [(T, T), (playpimc.VIENNA, T), (playpimc.VIENNA, T)]
+
+
+def test_v4_api_cards_never_stop_on_the_clock(client, monkeypatch):
+    """Card play V4 solves every sampled layout with no clock cap."""
+    from emergent import playpimc
+    counts = []
+    solve = playpimc.solve_many
+    monkeypatch.setattr(playpimc, "solve_many", lambda jobs: counts.append((len(jobs), len(out := solve(jobs)))) or out)
+    hands = deal(11)
+    q = {"seat": "E", "dealer": "N", "vul": "None", "ctx": "1S--2S--4S------", "hand": hand_text(hands[1]),
+         "model": "PidginV4"}
+    lead = client.get("/apis/brill/lead", query_string=q).json["card"]
+    client.get("/apis/brill/play", query_string={**q, "seat": "N", "hand": hand_text(hands[0]),
+                                                 "dummy": hand_text(hands[2]), "played": lead})
+    assert counts and all(n_in == n_out for n_in, n_out in counts)
+
+
+def test_pidgin_teams_serves_only_the_listed_teams(monkeypatch):
+    """PIDGIN_TEAMS=Creole (the small live host): only Creole is listed, it answers a request that
+    names no model, and the other teams are unknown ids."""
+    monkeypatch.setenv("PIDGIN_TEAMS", "Creole")
+    monkeypatch.delenv("BRILL_DEFAULT_MODEL", raising=False)
+    try:
+        teams.load_manifest()
+        assert list(teams.MANIFEST) == ["Creole"]
+        assert teams.default_team() == "Creole"
+        assert teams.get("PidginV4") is None
+        monkeypatch.setenv("PIDGIN_TEAMS", "Creole,NoSuchTeam")
+        with pytest.raises(ValueError):
+            teams.load_manifest()
+    finally:
+        monkeypatch.delenv("PIDGIN_TEAMS")
+        teams.load_manifest()
+    assert list(teams.MANIFEST) == IDS and teams.default_team() == "PidginV4"

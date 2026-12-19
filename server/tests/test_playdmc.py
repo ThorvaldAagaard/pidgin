@@ -16,7 +16,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from emergent import bidserver, engine, playdesk, playdmc, teams  # noqa: E402
+from emergent import engine, playbots, playdmc, server, teams  # noqa: E402
 
 FILE = ROOT / "models" / "play_run6_s36-38k.pt"
 pytestmark = pytest.mark.skipif(not FILE.exists(), reason="models/play_run6_s36-38k.pt not synced")
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(not FILE.exists(), reason="models/play_run6_s36-
 
 @pytest.fixture(scope="module")
 def team():
-    bidserver.create_app()
+    server.create_app()
     return teams.get("PidginV3.1")
 
 
@@ -35,11 +35,19 @@ def board(seed):
             "level": 1, "doubled": 0, "vul_ns": False, "vul_ew": True, "played": [], "bench_dd": None}
 
 
+def play_card(game, card, batch):
+    """Append `card` if it is legal for the seat on turn."""
+    if not bool(batch.legal()[0, int(card)]):
+        return False
+    game["played"].append(int(card))
+    return True
+
+
 def test_input_width():
     assert playdmc.FEAT_DIM == 2658
     g = board(1)
-    c = playdesk.contracts_of(g)
-    assert playdmc.features(c, playdesk.batch_of(g, c)).shape == (1, 2658)
+    c = playbots.contracts_of(g)
+    assert playdmc.features(c, playbots.batch_of(g, c)).shape == (1, 2658)
 
 
 def test_plays_a_board_greedy_whatever_the_search_toggle(team):
@@ -47,25 +55,15 @@ def test_plays_a_board_greedy_whatever_the_search_toggle(team):
     assert bot.family == "dmc" and team.id == "PidginV3.1"
     assert all(teams.get(t).play is bot for t in ("PidginV2", "BRL"))      # one net, loaded once
     g = board(7)
-    c = playdesk.contracts_of(g)
+    c = playbots.contracts_of(g)
     while len(g["played"]) < 52:
-        b = playdesk.batch_of(g, c)
+        b = playbots.batch_of(g, c)
         card, top = engine.choose_card(bot, c, b, search=True, seed=3)
         assert (card, top) == engine.choose_card(bot, c, b, search=False)
         assert top[0] == (card, 0.0) and all(v <= 0 for _, v in top)
         assert card == int(bot.values(c, b)[0].argmax())
-        assert playdesk.play_card(g, card, b)
-    assert 0 <= int(playdesk.batch_of(g, c).declarer_tricks()[0]) <= 13
-
-
-def test_hints_quote_e48_loaded_on_first_hint(team):
-    engine.PLAY_MODELS.clear()
-    playdesk.load_models()
-    assert not engine.PLAY_MODELS.loaded()
-    hint = teams.hint_bot(team.play)
-    assert hint is engine.PLAY_MODELS["E48_wideleagueH"] and hasattr(hint, "view")
-    plain = engine.PLAY_MODELS["E48_leagueE"]
-    assert teams.hint_bot(plain) is plain                                    # a policy net quotes itself
+        assert play_card(g, card, b)
+    assert 0 <= int(playbots.batch_of(g, c).declarer_tricks()[0]) <= 13
 
 
 def test_slim_keeps_one_core_in_float32():
@@ -83,9 +81,9 @@ def test_card_play_v3_is_its_own_dmc_net(team):
     assert v3.bid is team.bid and v3.play is not team.play
     assert v3.play.family == "dmc" and v3.play.file == "play_run18_s4000.pt"
     g = board(7)
-    c = playdesk.contracts_of(g)
+    c = playbots.contracts_of(g)
     while len(g["played"]) < 52:
-        b = playdesk.batch_of(g, c)
+        b = playbots.batch_of(g, c)
         card, _ = engine.choose_card(v3.play, c, b, search=False)
-        assert playdesk.play_card(g, card, b)
-    assert 0 <= int(playdesk.batch_of(g, c).declarer_tricks()[0]) <= 13
+        assert play_card(g, card, b)
+    assert 0 <= int(playbots.batch_of(g, c).declarer_tricks()[0]) <= 13
